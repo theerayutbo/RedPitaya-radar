@@ -1,6 +1,12 @@
-# PRISM-R · Phase 2
+# PRISM-R · Red Pitaya
 
-**ผ่านการทดสอบออฟไลน์เท่านั้น** ยังไม่มีการวัดเพดาน และยังไม่เคยสั่ง generator หรือ acquisition บน Red Pitaya ตั้งแต่ 2026-12-18 มี transport สำหรับ Board A (`board_agent.py` + `board_transport.py`) ที่ทดสอบกับ rp จำลองเท่านั้น ดูหัวข้อ [Transport ของ Board A](#transport-ของ-board-a-ยังไม่เคยรันบนบอร์ด) โค้ดไม่ import PRISM เดิม และไม่แตะ coil, switching board, การตั้งค่า หรือ FPGA
+## Phase 3A · Near-field sensing
+
+[คู่มือและกราฟตัวอย่าง](docs/NEMS.md) · ทดลองด้วย `python3 -m tools.nems --demo` หรือวิเคราะห์ไฟล์ขดลวด PRISM สามช่วงด้วย `--runs AIR_BEFORE TEST AIR_AFTER` ใช้ IN1 เป็น RX และ IN2 เป็น reference ทำงานออฟไลน์ทั้งหมด ยังไม่มีการยืนยันผลกับมือจริงหรือการติดตามแบบ real-time
+
+## Phase 2 · Radar simulation and board tests
+
+ผลจำลองด้านล่างแยกจากการทดลองบนบอร์ดจริง ตาม [บันทึกการทดลอง](SESSION_LOG.md) มีการเก็บเฟรมด้วยชุดขดลวดทั้งสองย่านแล้ว ยังไม่พบเพดานและ wired HIL ยัง BLOCKED ข้อมูลดิบจากบอร์ดเก็บไว้ในเครื่องผู้ทดลอง
 
 เปิด [แดชบอร์ดที่บันทึกไว้](PRISM-R.html) ในเบราว์เซอร์ เลือกระยะ 2.00, 2.25, 2.50 เมตร, background gain +1% หรือ mock แล้วกด Raw / Background subtracted เพื่อเทียบแผนที่และเลื่อนเมาส์อ่านค่า ดู [กราฟ PNG](PRISM-R.png), [ผลทดสอบ](test-results.txt) และ [รายการตรวจสาย](WIRING.md) ได้โดยตรง
 
@@ -49,7 +55,7 @@ python3 verify_phase2.py
 - `preflight` ตรวจข้อกำหนดออฟไลน์และคืน exit code 2 / BLOCKED ตามที่ตั้งใจ `hil` ที่ไม่มี `--mock` หรือ `--board` ยังถูกปฏิเสธเสมอ ส่วน `hil --board` ต้องมีประตูอนุญาตครบตามหัวข้อด้านล่าง ไม่มีการเปลี่ยนไปใช้ simulator อัตโนมัติ `hil --mock` ใช้เฉพาะ transport จำลอง ทดสอบ gain และ delay ของตัวเอง ไม่ใช้ค่า noise, drift และ seed ของ software simulation
 - `verify_phase2.py` สร้างชุดผลใหม่เสมอ รวม baseline, ทั้งสามระยะ, mismatch, mock, replay สองรูปแบบ, verification.json และ PRISM-R.html การค้นหาผลใช้ชื่อโฟลเดอร์ที่สคริปต์พิมพ์เมื่อจบ
 
-## Transport ของ Board A (ยังไม่เคยรันบนบอร์ด)
+## Transport ของ Board A
 
 ทุกคำสั่งในหัวข้อนี้ติดต่อบอร์ดจริง ต้องได้รับอนุญาตจากเจ้าของใน session นั้น และใช้ได้เมื่อ session PRISM ไม่ใช้บอร์ด A อยู่ ลำดับขั้นและประตูอนุญาตอยู่ใน [HIL_NEXT_STEPS.md](HIL_NEXT_STEPS.md)
 
