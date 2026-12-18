@@ -1,0 +1,11 @@
+__pycache__/
+.venv/
+.ruff_cache/
+.playwright-mcp/
+.DS_Store
+temp/
+runs/
+*.zip
+.omx/
+.claude/agent-memory/
+board_a.env

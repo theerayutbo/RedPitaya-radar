@@ -1,0 +1,45 @@
+{
+  "mode": "SIMULATION ONLY",
+  "virtual_range_resolution_m": 3.747405725,
+  "doppler_bin_Hz": 29.80232238769531,
+  "ceiling_m": 2.25,
+  "zero_doppler_peaks_near_origin": 1,
+  "physical_band_Hz": [
+    19531.25,
+    175781.25
+  ],
+  "frame_s": 0.033554432,
+  "sample_rate": 488281.25,
+  "stretch": 256,
+  "seed": 20261218,
+  "checks": [
+    {
+      "map": "raw",
+      "nominal_m": 0,
+      "observed_m": -0.2342128578125,
+      "injected_Hz": 0.0,
+      "peak_Hz": 0.0
+    },
+    {
+      "map": "calibrated",
+      "nominal_m": 2.25,
+      "observed_m": 2.342128578125,
+      "injected_Hz": 0.0,
+      "peak_Hz": 0.0
+    },
+    {
+      "map": "raw",
+      "nominal_m": 18.737028625,
+      "observed_m": 18.737028625,
+      "injected_Hz": 59.60464477539062,
+      "peak_Hz": 59.60464477539062
+    },
+    {
+      "map": "raw",
+      "nominal_m": 29.9792458,
+      "observed_m": 29.9792458,
+      "injected_Hz": -89.40696716308592,
+      "peak_Hz": -89.40696716308592
+    }
+  ]
+}

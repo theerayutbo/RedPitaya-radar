@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRISM-R · Phase 2 console</title>
+<style>
+:root{--ink:#112c42;--fog:#eef4f7;--teal:#006b69;--orange:#ad5318;--paper:#fff;--muted:#607686;--line:#ccdae1;--danger:#a63d40;--r:10px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fog);color:var(--ink);font-family:Inter,Aptos,"Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit}
+header{display:flex;align-items:flex-end;justify-content:space-between;padding:22px 28px 18px;background:var(--paper);border-bottom:1px solid var(--line)}
+h1{font-size:28px;letter-spacing:-.04em;margin:0}
+.sub{margin:4px 0 0;color:var(--muted);font-size:13px}
+.origin{border:1px solid var(--teal);color:var(--teal);padding:6px 10px;border-radius:999px;font-weight:700;font-size:11px;letter-spacing:.06em}
+.layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:18px;padding:18px;max-width:1600px;margin:auto}
+.rail,.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--r)}
+.rail{padding:17px;align-self:start;position:static}
+.rail h2,.panel h2{font-size:14px;margin:0;letter-spacing:.01em}
+.hint{font-size:11px;color:var(--muted);line-height:1.5}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field.wide{grid-column:1/-1}
+label,.unit{font-size:11px;color:var(--muted)}
+input{min-width:0;width:100%;padding:7px 8px;border:1px solid var(--line);border-radius:6px;color:var(--ink);background:#fbfdfe}
+input:focus,button:focus-visible{outline:3px solid rgba(0,107,105,.2);border-color:var(--teal)}
+.targets-head{display:flex;justify-content:space-between;align-items:center;margin:18px 0 8px}
+.targets{display:grid;gap:8px}
+.target{display:grid;grid-template-columns:1fr 1fr 1fr 24px;gap:5px;align-items:end;padding:8px;background:var(--fog);border-radius:7px}
+.target label{display:grid;gap:3px}
+.target button{height:30px;padding:0}
+.button{border:0;border-radius:7px;padding:9px 12px;cursor:pointer;font-weight:650}
+.primary{width:100%;margin-top:14px;color:#fff;background:var(--teal)}
+.quiet{background:transparent;color:var(--teal);border:1px solid var(--line)}
+button:disabled,input:disabled{opacity:.5;cursor:not-allowed}
+.error{min-height:18px;color:var(--danger);font-size:12px;margin-top:8px}
+.content{display:grid;gap:18px;min-width:0}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.metric{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:12px}
+.metric strong{display:block;font-size:20px;letter-spacing:-.03em}
+.metric span{font-size:11px;color:var(--muted)}
+.panel{padding:15px;min-width:0}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:12px}
+.toggle{display:flex;background:var(--fog);padding:3px;border-radius:7px}
+.toggle button{border:0;background:transparent;padding:6px 11px;border-radius:5px;color:var(--muted);cursor:pointer}
+.toggle button.active{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px #b9c7ce}
+.heat-wrap{position:relative;height:430px}
+.heat-wrap canvas,.chart canvas{width:100%;height:100%;display:block}
+.readout{position:absolute;right:10px;top:8px;background:rgba(17,44,66,.88);color:#fff;padding:5px 8px;border-radius:5px;font-size:11px;pointer-events:none}
+.below{display:grid;grid-template-columns:1.3fr 1fr;gap:18px}
+.chart{height:230px}
+.peaks{width:100%;border-collapse:collapse;font-size:12px}
+.peaks th,.peaks td{text-align:right;padding:7px;border-bottom:1px solid var(--line)}
+.peaks th:first-child,.peaks td:first-child{text-align:left}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:var(--muted)}
+.key:before{content:"";display:inline-block;width:9px;height:3px;margin-right:5px;vertical-align:middle;background:var(--key)}
+.status{font-size:11px;color:var(--muted)}
+@media(max-width:900px){.layout{grid-template-columns:1fr}
+.rail{position:static}
+.below{grid-template-columns:1fr}
+.heat-wrap{height:350px}
+}
+@media(max-width:560px){header{padding:16px}
+.layout{padding:10px}
+.metrics{grid-template-columns:1fr 1fr}
+.heat-wrap{height:300px}
+.target{grid-template-columns:1fr 1fr}
+.target button{grid-column:2}
+.panel-head,header{align-items:flex-start;flex-wrap:wrap}
+.origin{margin-top:6px}
+.peaks td,.peaks th{padding:5px 3px}
+.layout{gap:10px}
+}
+
+
+.target input{padding:7px 4px}
+
+select{background:#eef4f7;border:1px solid var(--line);padding:10px;width:100%;margin-bottom:16px;font:inherit;color:var(--ink)}
+
+input:disabled{opacity:.86}
+
+.scale{display:inline-block;width:100px;height:7px;margin:0 6px;background:linear-gradient(90deg,#090f2a,#1f3b5e,#006b69,#e38e2f,#ffeeab)}
+
+#note{font-size:12px;line-height:1.5;color:var(--muted)}
+
+#peakWrap{overflow:auto;max-height:240px}
+
+@media(max-width:1060px){.below{grid-template-columns:1fr}
+}
+
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+<div>
+<h1>PRISM-R</h1>
+<p class="sub">Single-board range–Doppler processing console</p>
+</div>
+<div class="origin" id="origin">SIMULATION</div>
+</header>
+<main class="layout">
+<aside class="rail">
+  <select aria-label="Saved scenes" id="presets" hidden>
+</select>
+<h2 id="sceneTitle">Scene controls</h2>
+<p class="hint">All ranges and Doppler shifts are injected values. This console does not infer physical velocity.</p>
+  <div class="fields">
+    <label class="field">Ceiling, m<input id="ceiling" type="number" min="2" max="2.5" step=".01">
+</label>
+    <label class="field">Ceiling amp.<input id="ceilingAmp" type="number" min="0" max="1.3" step=".01">
+</label>
+    <label class="field">Leakage<input id="leakage" type="number" min="0" max="1.3" step=".01">
+</label>
+    <label class="field">Noise<input id="noise" type="number" min="0" max=".1" step=".0001">
+</label>
+    <label class="field">Gain drift (fraction)<input id="drift" type="number" min="-.1" max=".1" step=".001">
+</label>
+    <label class="field">Seed<input id="seed" type="number" min="0" step="1">
+</label>
+  </div>
+  <div class="targets-head">
+<h2>Additional targets</h2>
+<button class="button quiet" id="addTarget">Add</button>
+</div>
+  <div class="targets" id="targets">
+</div>
+  <button class="button primary" id="run">Run simulation</button>
+<div class="error" id="error" role="alert">
+</div>
+  <p id="note">
+</p>
+</aside>
+<section class="content">
+  <div class="metrics">
+<div class="metric">
+<strong id="fs">—</strong>
+<span>sample rate</span>
+</div>
+<div class="metric">
+<strong id="frame">—</strong>
+<span>frame duration</span>
+</div>
+<div class="metric">
+<strong id="dsp">—</strong>
+<span>processing time</span>
+</div>
+<div class="metric">
+<strong id="drops">—</strong>
+<span>dropped samples</span>
+</div>
+</div>
+  <article class="panel">
+<div class="panel-head">
+<div>
+<h2>Range–Doppler map</h2>
+<div class="status" id="mapStatus">Virtual range · injected Doppler · dB relative to raw peak &nbsp; −55<span class="scale">
+</span>0</div>
+</div>
+<div class="toggle">
+<button id="rawBtn" class="active">Raw</button>
+<button id="correctedBtn">Background subtracted</button>
+</div>
+</div>
+<div class="heat-wrap">
+<canvas id="heat">
+</canvas>
+<div class="readout" id="readout">Move over map</div>
+</div>
+</article>
+  <div class="below">
+    <article class="panel">
+<div class="panel-head">
+<h2>Zero-Doppler range profile</h2>
+<div class="legend">
+<span class="key" style="--key:#ad5318">Raw</span>
+<span class="key" style="--key:#006b69">Subtracted</span>
+<span>
+<span id="bandLabel">
+</span>
+</span>
+</div>
+</div>
+<div class="chart">
+<canvas id="profile">
+</canvas>
+</div>
+</article>
+    <article class="panel">
+<div class="panel-head">
+<h2>Detected local maxima</h2>
+<span class="status">Observed values</span>
+</div>
+<div id="peakWrap">
+<table class="peaks">
+<thead>
+<tr>
+<th>Map</th>
+<th>Range, m</th>
+<th>Doppler, Hz</th>
+<th>Level, dB</th>
+</tr>
+</thead>
+<tbody id="peakRows">
+</tbody>
+</table>
+</div>
+</article>
+  </div>
+  <div class="below">
+    <article class="panel">
+<div class="panel-head">
+<h2>ADC waveforms · chirp 1</h2>
+<div class="legend">
+<span class="key" style="--key:#112c42">IN1 reference</span>
+<span class="key" style="--key:#ad5318">IN2 echo</span>
+</div>
+</div>
+<div class="chart">
+<canvas id="scope">
+</canvas>
+</div>
+</article>
+    <article class="panel">
+<div class="panel-head">
+<h2>Beat-frequency spectrum</h2>
+<div class="legend">
+<span class="key" style="--key:#ad5318">Raw</span>
+<span class="key" style="--key:#006b69">Subtracted</span>
+</div>
+</div>
+<div class="chart">
+<canvas id="beat">
+</canvas>
+</div>
+</article>
+  </div>
+</section>
+</main>
+<script>
+const initial = __INITIAL_DATA__;
+const presets = __PRESETS__;
+const $ = id => document.getElementById(id);
+const editable = location.protocol !== 'file:' && initial.label === 'SIMULATION' && !Object.keys(presets).length;
+const ink = '#112c42', teal = '#006b69', orange = '#ad5318', muted = '#536b7b';
+let data = initial, view = 'raw';
+const fields = {ceiling:'ceiling', ceilingAmp:'ceiling_amp', leakage:'leakage', noise:'noise', drift:'drift', seed:'seed'};
+
+function sceneFromUI(){
+  const scene = {};
+  for (const [id,key] of Object.entries(fields)) scene[key] = $(id).valueAsNumber;
+  scene.targets = Array.from($('targets').children, row =>
+    Object.fromEntries(Array.from(row.querySelectorAll('input'),i=>[i.dataset.key,i.valueAsNumber])));
+  return scene;
+}
+function addTarget(t={range_m:20,doppler_hz:60,amplitude:.05}){
+  if ($('targets').children.length >= 8) return;
+  const row=document.createElement('div');
+  row.className='target';
+  for (const [name,key,min,max] of [['Range, m','range_m',0,150],['Doppler, Hz','doppler_hz',-460,460],['Amplitude','amplitude',0,1.3]]){
+    const label=document.createElement('label'), input=document.createElement('input');
+    label.textContent=name;
+    Object.assign(input,{type:'number', min, max, step:'any', required:true, disabled:!editable});
+    input.dataset.key=key;
+    input.value=editable?t[key]:Number(t[key].toFixed(3));
+    input.title=String(t[key]);
+    label.append(input);
+    row.append(label);
+  }
+  if(editable){
+    const b=document.createElement('button');
+    b.className='button quiet';
+    b.textContent='×';
+    b.title='Remove target';
+    b.onclick=()=>{row.remove();$('addTarget').disabled=false};
+    row.append(b);
+  } else row.style.gridTemplateColumns='1fr 1fr 1fr';
+  $('targets').append(row);
+  $('addTarget').disabled=$('targets').children.length>=8;
+}
+function setupScene(){
+  document.querySelector('.rail').hidden=!data.scene;
+  if(!data.scene){document.querySelector('.layout').style.gridTemplateColumns='minmax(0,1fr)';return}
+  for (const [id,key] of Object.entries(fields)){
+    $(id).value=data.scene[key];
+    $(id).required=true;
+    if(id!=='seed')$(id).step='any';
+    $(id).disabled=!editable;
+  }
+  for(const id of ['noise','seed','drift'])$(id).closest('label').hidden=data.label.includes('MOCK');
+  $('targets').replaceChildren();
+  data.scene.targets.forEach(addTarget);
+  $('run').hidden=$('addTarget').hidden=!editable;
+  $('sceneTitle').textContent=editable?'Scene controls':'Injected scene';
+  $('note').textContent=editable?'To save a run, use the simulate command.':'Saved result. Run python3 -m radar_phase2 dashboard to edit a simulation.';
+}
+
+function fit(id){
+  const c=$(id),d=window.devicePixelRatio||1,{width:w,height:h}=c.getBoundingClientRect();
+  c.width=Math.round(w*d);
+  c.height=Math.round(h*d);
+  const ctx=c.getContext('2d');
+  ctx.setTransform(d,0,0,d,0,0);
+  ctx.font='11px system-ui';
+  ctx.fillStyle=muted;
+  return {c,ctx,w,h};
+}
+function chart(id,xs,a,b,xlab,ylab,band=false){
+  const {ctx:x,w,h}=fit(id);
+  const xmin=xs[0],xmax=xs.at(-1);
+  const ymin=Math.min(...a,...b),ymax=Math.max(...a,...b);
+  const X=v=>56+(v-xmin)/(xmax-xmin||1)*(w-76);
+  const Y=v=>10+(ymax-v)/(ymax-ymin||1)*(h-54);
+  x.textAlign='right';
+  for(let j=0;j<=4;j++){
+    const v=ymin+(ymax-ymin)*j/4;
+    x.fillText(v.toFixed(1),52,Y(v)+4);
+    x.fillStyle='#dbe5ea';
+    x.fillRect(56,Y(v),w-76,1);
+    x.fillStyle=muted;
+    if(ymax===ymin) break;
+  }
+  x.textAlign='center';
+  for(let i=0;i<=4;i++){
+    const v=xmin+(xmax-xmin)*i/4;
+    x.fillText(v.toFixed(id==='scope'?0:1),X(v),h-26);
+  }
+  x.fillText(xlab,w/2+12,h-5);
+  x.save();x.translate(10,h/2-12);x.rotate(-Math.PI/2);x.fillText(ylab,0,0);x.restore();
+  if(band){
+    x.fillStyle='rgba(52,143,184,.18)';
+    x.fillRect(X(2),10,X(2.5)-X(2),h-54);
+    x.fillStyle='#125486';
+    x.fillRect(X(data.scene.ceiling),10,1,h-54);
+  }
+  for(const [values,color] of [[a,id==='scope'?ink:orange],[b,id==='scope'?orange:teal]]){
+    x.strokeStyle=color;x.lineWidth=1.5;x.beginPath();
+    values.forEach((v,i)=>x.lineTo(X(xs[i]),Y(v)));
+    x.stroke();
+  }
+}
+function ramp(v){
+  const stops=[[9,15,42],[31,59,94],[0,107,105],[227,142,47],[255,238,171]];
+  const p=Math.max(0,Math.min(1,(v+55)/55))*4,i=Math.min(3,Math.floor(p));
+  return 'rgb('+stops[i].map((q,j)=>Math.round(q+(stops[i+1][j]-q)*(p-i))).join(',')+')';
+}
+function heat(){
+  const {c,ctx:x,w,h}=fit('heat'),m=data[view],rs=data.range_m,ds=data.doppler_hz;
+  const L=54,T=9,pw=w-L-18,ph=h-T-34,rows=ds.length,cols=rs.length;
+  const X=v=>L+((v-rs[0])/(rs[1]-rs[0])+.5)*pw/cols;
+  const Y=v=>T+ph-((v-ds[0])/(ds[1]-ds[0])+.5)*ph/rows;
+  for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){
+    x.fillStyle=ramp(m.heat[i][j]);
+    x.fillRect(L+j*pw/cols,T+(rows-1-i)*ph/rows,pw/cols+.5,ph/rows+.5);
+  }
+  x.fillStyle=muted;x.textAlign='right';
+  for(let v=-400;v<=400;v+=100)x.fillText(v+' Hz',L-6,Y(v)+3);
+  x.textAlign='center';
+  const tick=rs.at(-1)>90?25:rs.at(-1)>45?15:5;
+  for(let v=0;v<=rs.at(-1)+.22;v+=tick*(w<500?2:1)) x.fillText(v+' m',X(v),h-13);
+  x.strokeStyle='rgba(255,255,255,.38)';x.setLineDash([3,5]);x.beginPath();
+  x.moveTo(L,Y(0));x.lineTo(L+pw,Y(0));x.stroke();x.setLineDash([]);
+  for(const p of m.peaks){
+    if(p.range_m<rs[0]||p.range_m>rs.at(-1))continue;
+    x.beginPath();x.arc(X(p.range_m),Y(p.doppler_hz),6,0,2*Math.PI);
+    x.lineWidth=3;x.strokeStyle='#102841';x.stroke();
+    x.lineWidth=1.5;x.strokeStyle='white';x.stroke();
+  }
+  $('readout').textContent='Move over map';
+  c.onpointermove=e=>{
+    const r=c.getBoundingClientRect(),px=e.clientX-r.left,py=e.clientY-r.top;
+    if(px<L||px>L+pw||py<T||py>T+ph)return;
+    const j=Math.min(cols-1,Math.floor((px-L)/pw*cols)),i=Math.min(rows-1,Math.floor((T+ph-py)/ph*rows));
+    $('readout').textContent=rs[j].toFixed(2)+' m · '+ds[i].toFixed(1)+' Hz · '+m.heat[i][j].toFixed(1)+' dB';
+  };
+}
+function render(){
+  const m=data.metrics;
+  $('origin').textContent=data.label;
+  $('fs').textContent=(m.fs/1e3).toFixed(3)+' kS/s';
+  $('frame').textContent=m.frame_ms.toFixed(2)+' ms';
+  $('dsp').textContent=m.dsp_ms.toFixed(1)+' ms';
+  $('drops').textContent=m.dropped_samples??'not reported';
+  heat();
+  const band=data.scene?.ceiling_amp>0;
+  $('bandLabel').textContent=band?'Input '+data.scene.ceiling.toFixed(2)+' m':'';
+  chart('profile',data.range_m,data.raw.profile,data.corrected.profile,'Virtual range, m','Relative level, dB',band);
+  chart('scope',data.in1.map((_,i)=>i),data.in1,data.in2,'Sample','Normalised ADC');
+  chart('beat',data.beat_khz,data.beat_raw,data.beat_corrected,'Beat frequency, kHz','Relative level, dB');
+  const body=$('peakRows');body.replaceChildren();
+  for(const [name,map] of [['Raw',data.raw],['Sub.',data.corrected]]){
+    for(const p of map.peaks){
+      const tr=body.insertRow();
+      for(const v of [name,p.range_m.toFixed(2),p.doppler_hz.toFixed(1),p.db.toFixed(1)]) tr.insertCell().textContent=v;
+    }
+  }
+  if(!body.children.length)body.insertRow().insertCell().textContent='No peaks';
+}
+$('addTarget').onclick=()=>addTarget();
+for(const key of ['raw','corrected'])$(key+'Btn').onclick=()=>{
+  view=key;
+  for(const k of ['raw','corrected'])$(k+'Btn').classList.toggle('active',view===k);
+  heat();
+};
+$('run').onclick=async()=>{
+  if(!editable)return;
+  for(const i of document.querySelectorAll('.rail input'))if(!i.reportValidity())return;
+  const b=$('run');$('error').textContent='';b.disabled=true;b.textContent='Processing…';
+  try{
+    const r=await fetch('/simulate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(sceneFromUI())});
+    const j=await r.json();
+    if(!r.ok||j.error)throw Error(j.error||'Request failed');
+    data=j;setupScene();render();
+  }catch(e){$('error').textContent=e.message+'. Showing the previous result.'}
+  finally{b.disabled=false;b.textContent='Run simulation'}
+};
+for(const name of Object.keys(presets))$('presets').add(new Option(name,name));
+if(Object.keys(presets).length){
+  $('presets').hidden=false;
+  $('presets').onchange=()=>{data=presets[$('presets').value]||initial;setupScene();render()};
+}
+setupScene();render();addEventListener('resize',render);
+</script>
+</body>
+</html>

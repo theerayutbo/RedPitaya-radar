@@ -1,0 +1,28 @@
+test_failed_calibration_does_not_advance_to_measurements (tests.test_hardware.HardwareSafetyTests.test_failed_calibration_does_not_advance_to_measurements) ... ok
+test_interruption_still_turns_outputs_off (tests.test_hardware.HardwareSafetyTests.test_interruption_still_turns_outputs_off) ... ok
+test_missing_capture_attestations_are_rejected (tests.test_hardware.HardwareSafetyTests.test_missing_capture_attestations_are_rejected) ... ok
+test_mock_calibrates_and_always_turns_outputs_off (tests.test_hardware.HardwareSafetyTests.test_mock_calibrates_and_always_turns_outputs_off) ... ok
+test_operator_gates_and_real_transport_fail_closed (tests.test_hardware.HardwareSafetyTests.test_operator_gates_and_real_transport_fail_closed) ... ok
+test_preflight_is_json_friendly_and_blocked (tests.test_hardware.HardwareSafetyTests.test_preflight_is_json_friendly_and_blocked) ... ok
+test_rejects_bad_frame_drops_clipping_and_drift (tests.test_hardware.HardwareSafetyTests.test_rejects_bad_frame_drops_clipping_and_drift) ... ok
+test_rejects_invalid_waveform_before_arming (tests.test_hardware.HardwareSafetyTests.test_rejects_invalid_waveform_before_arming) ... ok
+test_timeout_still_turns_outputs_off (tests.test_hardware.HardwareSafetyTests.test_timeout_still_turns_outputs_off) ... ok
+test_unconfirmed_shutdown_cannot_pass (tests.test_hardware.HardwareSafetyTests.test_unconfirmed_shutdown_cannot_pass) ... ok
+test_unverified_timing_and_cutoff_are_rejected (tests.test_hardware.HardwareSafetyTests.test_unverified_timing_and_cutoff_are_rejected) ... ok
+test_ceiling_sweep_and_unresolved_raw_pair (tests.test_processing.SignalTests.test_ceiling_sweep_and_unresolved_raw_pair) ... ok
+test_full_grid_detector_including_outside_display_and_seam (tests.test_processing.SignalTests.test_full_grid_detector_including_outside_display_and_seam) ... ok
+test_invalid_inputs_and_clipping (tests.test_processing.SignalTests.test_invalid_inputs_and_clipping) ... ok
+test_isolated_targets_both_signs_and_off_grid (tests.test_processing.SignalTests.test_isolated_targets_both_signs_and_off_grid) ... ok
+test_leakage_gain_mismatch_leaves_predictable_residual (tests.test_processing.SignalTests.test_leakage_gain_mismatch_leaves_predictable_residual) ... ok
+test_reference_reproduced_with_separate_background_reference (tests.test_processing.SignalTests.test_reference_reproduced_with_separate_background_reference) ... ok
+test_same_scene_background_cancels_ceiling (tests.test_processing.SignalTests.test_same_scene_background_cancels_ceiling) ... ok
+test_dashboard_http_in_memory (tests.test_processing.WorkflowTests.test_dashboard_http_in_memory) ... ok
+test_legacy_replay_and_no_invented_truth (tests.test_processing.WorkflowTests.test_legacy_replay_and_no_invented_truth) ... ok
+test_mock_uses_measured_inputs (tests.test_processing.WorkflowTests.test_mock_uses_measured_inputs) ... ok
+test_reject_bad_recordings (tests.test_processing.WorkflowTests.test_reject_bad_recordings) ... ok
+test_saved_run_replays_and_never_overwrites (tests.test_processing.WorkflowTests.test_saved_run_replays_and_never_overwrites) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 1.912s
+
+OK
