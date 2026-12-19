@@ -16,12 +16,17 @@ RATE = ba.TABLE_RATE_HZ
 TEMPLATE = np.tile(chirp(0).real / 1.3, M).astype(np.float32)
 
 
-def request(board, count, vmax):
+def request(board, count, vmax, *, rf=False):
     if type(count) is not int or not 1 <= count <= ba.STREAM_MAX or not 0 < vmax <= 0.05:
         raise ValueError("Invalid finite run or output level")
     job = dict(board=board, mode="stream", allow_stream=True, label="PRISM coil stream",
                outputs=[1], decimation=256, wiring_confirmed=True, frames=count,
                approved_vmax=vmax, amplitude_v=vmax / 2, timeout_s=0.25, deadline_s=10.)
+    if rf:
+        if count > ba.RF_MAX:
+            raise ValueError("Too many RF snapshots")
+        job.update(mode="rf_track", label="PRISM RF resonance", decimation=1,
+                   allow_rf=True, post_samples=ba.FRAME)
     return ba.pack(job, {"out1": TEMPLATE, "out2": np.zeros_like(TEMPLATE)})
 
 
@@ -80,13 +85,13 @@ def exchange(runner, payload, count, on_frame):
                 proc.kill()
 
 
-def live(args, on_frame):
+def live(args, on_frame, *, rf=False):
     if not (args.coil_wiring and args.allow_board_code and args.enable_stream
             and args.vmax is not None and 0 < args.vmax <= 0.05):
         raise ValueError("Live requires --coil-wiring --allow-board-code --enable-stream and 0 < --vmax <= 0.05")
     config = bt.load_board()
     identity = bt.board_identity(config)
-    payload = request(identity, args.frames, args.vmax)
+    payload = request(identity, args.frames, args.vmax, rf=rf)
     runner = bt.SshRunner(host=config["BOARD_A_IP"], known_hosts=config["BOARD_A_KNOWN_HOSTS"],
                           askpass=args.askpass or config.get("BOARD_A_ASKPASS"))
     transport = bt.RedPitayaTransport(runner, wiring_confirmed=True, allow_board_code=True,

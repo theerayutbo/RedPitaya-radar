@@ -50,7 +50,7 @@ def load_run(folder: Path) -> Capture:
     return capture
 
 
-def transfer(capture: Capture):
+def transfer(capture: Capture, *, details=False):
     """Use interior chirps to avoid edge transients and common trigger delay."""
     rx, ref = capture.rx, capture.ref
     if (rx.ndim != 2 or rx.shape != ref.shape or rx.shape[1] != GUARD + 2 * FRAME
@@ -75,8 +75,15 @@ def transfer(capture: Capture):
     f = np.fft.rfftfreq(N, capture.decimation / 125e6)
     use = ((f >= 5e6 / capture.decimation) & (f <= 45e6 / capture.decimation)
            & (t > 0.1 * t.max()))
-    valid = (power > 1e-4 * power.max(axis=1, keepdims=True)) & (coherence >= 0.7)
-    return f[use], (cross / np.maximum(power, 1e-24))[:, use], valid[:, use]
+    reference = power > 1e-4 * power.max(axis=1, keepdims=True)
+    h = cross / np.maximum(power, 1e-24)
+    if details:
+        # Standard error of the transfer estimate across interior chirps.
+        # A deep attenuation can have low coherence yet small absolute error.
+        residual = np.maximum(0, np.sum(abs(y)**2, axis=1) - abs(h)**2*power)
+        error = np.sqrt(residual / (np.maximum(power, 1e-24)*(M-3)))
+        return f[use], h[:, use], reference[:, use], coherence[:, use], error[:, use]
+    return f[use], h[:, use], (reference & (coherence >= 0.7))[:, use]
 
 
 def centre(h):
@@ -90,10 +97,19 @@ def analyse(before: Capture, test: Capture, after: Capture):
         if (run.decimation != before.decimation or run.amplitude != before.amplitude
                 or not np.array_equal(run.template, before.template)):
             raise ValueError("Mismatched sweep, amplitude or template")
-    f, base, valid = transfer(before)
-    _, trial, trial_ok = transfer(test)
-    _, control, control_ok = transfer(after)
-    keep = valid.all(axis=0) & trial_ok.all(axis=0) & control_ok.all(axis=0)
+    rf = before.decimation == 1
+    if rf:
+        # Choose the RF mask from air alone. Do not use the target to select
+        # responsive frequencies. Check reference and absolute error separately.
+        f, base, ref, coh, _ = transfer(before, details=True)
+        _, trial, tr, tc, te = transfer(test, details=True)
+        _, control, cr, cc, ce = transfer(after, details=True)
+        keep = ref.all(axis=0) & ((coh >= .7).mean(axis=0) >= .75)
+    else:
+        f, base, valid = transfer(before)
+        _, trial, trial_ok = transfer(test)
+        _, control, control_ok = transfer(after)
+        keep = valid.all(axis=0) & trial_ok.all(axis=0) & control_ok.all(axis=0)
     if keep.sum() < 8:
         raise ValueError("Too few reliable common bins. Check reference and RX coherence")
     h = np.vstack((base, trial, control))[:, keep]
@@ -105,9 +121,20 @@ def analyse(before: Capture, test: Capture, after: Capture):
     scale = np.maximum(noise, np.maximum(abs(h0) * 1e-4, 1e-10))
     z = abs(delta) / scale
     # A group of responsive bins is more useful than a single spectral spike.
-    score = np.percentile(z, 90, axis=1)
+    quality = np.ones(h.shape, dtype=bool)
+    diagnostics = {}
+    if rf:
+        coherence = np.vstack((coh, tc, cc))[:, keep]
+        quality[len(base):] = (np.vstack((tr, cr))[:, keep]
+                               & (np.vstack((te, ce))[:, keep] <= .25*abs(h0)))
+        diagnostics = dict(coherence=coherence, usable=quality)
+        z[~quality] = np.nan
+    score = np.array([np.percentile(row[ok], 90) if ok.any() else 0.
+                      for row, ok in zip(z, quality)])
     changed = score >= THRESHOLD
-    if changed[:n].mean() >= 0.25 or changed[n+m:].mean() >= 0.25:
+    if np.any(quality.mean(axis=1) < .75):
+        verdict = "LOW_QUALITY"
+    elif changed[:n].mean() >= 0.25 or changed[n+m:].mean() >= 0.25:
         verdict = "UNSTABLE_AIR"
     elif changed[n:n+m].mean() >= 0.75:
         verdict = "SUSTAINED_CHANGE"
@@ -116,11 +143,11 @@ def analyse(before: Capture, test: Capture, after: Capture):
     effect = abs(centre(h[n:n+m]) - h0) / scale
     best = int(np.argmax(effect))
     stages = np.repeat(LABELS, [n, m, len(control)])
-    summary = dict(verdict=verdict, decimation=before.decimation, retained_bins=int(keep.sum()),
+    summary = dict(verdict=verdict, min_usable_fraction=float(quality.mean(axis=1).min()), decimation=before.decimation, retained_bins=int(keep.sum()),
                    total_bins=len(f), threshold=THRESHOLD, exploratory_peak_hz=float(f[keep][best]),
                    median_score={s: float(np.median(score[stages == s])) for s in LABELS},
                    frames_above={s: int(changed[stages == s].sum()) for s in LABELS})
-    return summary, dict(frequency_hz=f[keep], h=h, h0=h0, delta=delta, scale=scale,
+    return summary, dict(**diagnostics, frequency_hz=f[keep], h=h, h0=h0, delta=delta, scale=scale,
                          relative_phase_deg=np.angle(h * h0.conj(), deg=True),
                          delta_magnitude=abs(h)-abs(h0), z=z, score=score, stage=stages)
 

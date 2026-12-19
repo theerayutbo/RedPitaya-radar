@@ -1,5 +1,15 @@
 # PRISM-R · Red Pitaya
 
+## Phase 3D · RF resonance tracking · EN / TH
+
+[RF guide / คู่มือ RF](docs/RESONANCE.md) · Compare the 15–30 MHz peak with the air baseline and monitor attenuation around 22–25.5 MHz. ทดลองดูกราฟและตรวจการเปลี่ยนแปลงที่อาจเกิดจากมือด้วยสตรีมจำลอง กด Enter ใน Terminal
+
+```sh
+python3 -m tools.prism_scope --rf --stream-demo --lang th
+```
+
+The demo does not transmit. Real RF requires a separate live command and terminal confirmation. เป้าหมาย 8 เฟรมต่อวินาที ยังไม่ได้ยืนยันกับบอร์ดจริง
+
 ## Phase 3C · PRISM–R Coil Scope · EN / TH
 
 [GUI guide / คู่มือใช้งาน](docs/PRISM-SCOPE.md) · View the TX command, IN2 reference, IN1 response and Phase 3B detection history. Switch languages in the viewer. เริ่มสตรีมจำลองโดยไม่ใช้บอร์ดด้วยคำสั่งด้านล่าง แล้วกด Enter ใน Terminal

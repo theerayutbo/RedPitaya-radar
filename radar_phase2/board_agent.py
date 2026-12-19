@@ -23,7 +23,8 @@ board's hardware watchdog (RuntimeWatchdogUSec=30s on Board A, read 2026-12-18).
 
 Modes: ``check`` (no rp call at all, only names), ``off`` (outputs off + read back),
 ``dry`` (configure and read back, outputs stay off, no trigger) and ``frame``.
-stream uses one finite multi-period OUT1 burst. Hardware validation pending.
+stream uses one finite multi-period OUT1 burst. RF tracking uses individually triggered single-period bursts at decimation 1,
+with OUT1 disabled between frames. Hardware validation pending.
 """
 
 from __future__ import annotations
@@ -42,7 +43,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.1"
+AGENT_VERSION = "2026-12-19.2"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -594,6 +595,8 @@ def run_job(job: dict[str, Any], arrays: dict[str, Any], env: AgentEnv) -> tuple
 # The full acquisition fits inside each AXI ring. Only the read index wraps.
 # An independent hardware period count limits OUT1 even if SSH disappears.
 STREAM_MAX = 210
+RF_MAX = 56
+RF_PERIOD = .125
 STREAM_HEADER = struct.Struct("<4sId")
 
 
@@ -679,9 +682,66 @@ def stream_frames(rp, env, meta, ring, count):
     return EXIT_OK
 
 
+def rf_snapshots(rp, env, meta, count, timeout):
+    """One 131 us hardware burst per update. Never stream at the raw ADC rate."""
+    channels = (rp.RP_CH_1, rp.RP_CH_2)
+    trigger = meta["capabilities"]["both_trigger"]
+    if not hasattr(rp, "rp_AcqAxiGetBufferFillState"):
+        raise Refused("RF tracking requires AXI fill-state readback")
+    meta.update(outputs_requested=[1], streamed=0)
+    first = previous = None
+    for index in range(count):
+        # Re-arm the DMA, keeping the same generator table and a single
+        # unextended board deadline for the entire sequence.
+        ring = setup_acquisition(rp, env, meta, FRAME, 1)
+        if previous is not None:
+            env.sleep(max(0., previous + RF_PERIOD - env.monotonic()))
+        if any(get(rp, "rp_AcqAxiGetBufferFillState", ch) for ch in channels):
+            raise Refused("stale RF acquisition before trigger")
+        if any(get(rp, "rp_GenOutIsEnabled", ch) for ch in channels):
+            raise Refused("output already enabled before RF snapshot")
+        meta["outputs_ever_enabled"] = True
+        ok(rp.rp_GenOutEnable(channels[0]), "OUT1 enable")
+        if not get(rp, "rp_GenOutIsEnabled", channels[0]) or get(rp, "rp_GenOutIsEnabled", channels[1]):
+            raise RuntimeError("unexpected RF output state")
+        previous = env.monotonic()
+        if first is None:
+            first = previous
+        ok(getattr(rp, trigger)(), trigger)
+        while not frame_complete(rp, []):
+            if env.monotonic() - previous >= timeout:
+                raise TimeoutError("RF DMA completion timeout")
+            env.sleep(POLL_S)
+        ok(rp.rp_GenOutDisable(channels[0]), "OUT1 disable")
+        if any(get(rp, "rp_GenOutIsEnabled", ch) for ch in channels):
+            raise RuntimeError("output not off between RF snapshots")
+        trig = [int(get(rp, "rp_AcqAxiGetWritePointerAtTrig", ch)) for ch in channels]
+        now = pointers(rp)
+        if trig[0] != trig[1] or not all(0 <= p < ring for p in (*trig, *now)):
+            raise RuntimeError("invalid RF trigger alignment")
+        written = [(p - trig[0]) % ring for p in now]
+        if any(not 2*FRAME - 1 <= n <= 2*FRAME + 16 for n in written):
+            raise RuntimeError("unexpected RF DMA length")
+        data = np.stack([read_record(rp, ch, (trig[0]-GUARD) % ring, ring, FRAME) for ch in channels])
+        ok(rp.rp_AcqStop(), "RF stop")
+        for ch in channels:
+            ok(rp.rp_AcqAxiEnable(ch, False), "RF AXI disable")
+        pair = data[:, GUARD:GUARD+FRAME]
+        if np.any(np.abs(data.astype(np.int32)) >= 8100):
+            raise RuntimeError("clipped RF snapshot")
+        ref = np.std(pair[1])
+        # Allow for the RF chain delay at both ends of the burst.
+        if ref < 3 or np.std(data[1, GUARD+FRAME+GUARD:-1]) > max(3., .1*ref):
+            raise RuntimeError("missing RF reference or non-quiet tail")
+        env.stream_sink(index, previous - first, pair)
+        meta.update(streamed=index+1, written_after_trigger=written)
+    meta.update(filled=True, capture_s=env.monotonic()-first)
+    return EXIT_OK
+
+
 def _body(job, arrays, env, meta, out, state) -> int:
     mode = job.get("mode")
-    if mode not in ("check", "off", "dry", "frame", "stream"):
+    if mode not in ("check", "off", "dry", "frame", "stream", "rf_track"):
         raise Refused(f"unknown mode {mode!r}")
     want = job.get("board")
     if (not isinstance(want, dict) or set(want) != {"host", "mac"}
@@ -703,6 +763,16 @@ def _body(job, arrays, env, meta, out, state) -> int:
     outputs: tuple[int, ...] = (1, 2)
     decimation = DECIMATION
     count = 1
+    if mode == "rf_track":
+        count = job.get("frames")
+        if (job.get("allow_rf") is not True or job.get("allow_stream") is not True
+                or env.stream_sink is None or type(count) is not int or not 1 <= count <= RF_MAX):
+            raise Refused("explicit finite RF tracking approval required")
+        wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame")
+        if (decimation != 1 or outputs != (1,) or np.any(wave2)
+                or 2*amplitude > job["approved_vmax"] or post != FRAME):
+            raise Refused("RF tracking requires OUT1 only, half approved peak and full post window")
+        meta["decimation"] = decimation
     if mode == "stream":
         count = job.get("frames")
         if (job.get("allow_stream") is not True or env.stream_sink is None
@@ -741,7 +811,7 @@ def _body(job, arrays, env, meta, out, state) -> int:
     meta["load_mode_set"] = setup_generator(rp, (wave1, wave2), amplitude, table_rate)
     if mode == "stream":
         ok(rp.rp_GenBurstCount(rp.RP_CH_1, count), "set finite stream count")
-    meta["readback"], problems = generator_readback(rp, amplitude, table_rate, count)
+    meta["readback"], problems = generator_readback(rp, amplitude, table_rate, count if mode == "stream" else 1)
     meta["readback_ok"] = not problems
     if problems:
         raise Refused("generator readback: " + "; ".join(problems))
@@ -758,6 +828,8 @@ def _body(job, arrays, env, meta, out, state) -> int:
         if not env.arm_deadline(float(deadline)):
             raise Refused("could not arm DMA deadline")
     env.sleep(GEN_SETTLE_S)
+    if mode == "rf_track":
+        return rf_snapshots(rp, env, meta, count, timeout_s)
     ring = setup_acquisition(rp, env, meta, post, decimation)
     channels = (rp.RP_CH_1, rp.RP_CH_2)
 

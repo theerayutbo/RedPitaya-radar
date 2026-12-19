@@ -8,7 +8,11 @@ const page = execFileSync(process.env.PYTHON || "python3", ["-c",
 ], {encoding:"utf8", maxBuffer:2**21});
 const script = page.split("<script>")[1].split("</script>")[0];
 
-function viewer(width, streaming) {
+const rfScript = execFileSync(process.env.PYTHON || "python3", ["-c",
+  "from tools.prism_scope import html, offline; print(html(offline(count=56,radio=True)))"
+], {encoding:"utf8", maxBuffer:2**21}).split("<script>")[1].split("</script>")[0];
+
+function viewer(width, streaming, radio=false) {
   const elements = {}, labels = [], translated = [], packets = [];
   const ctx = new Proxy({fillText: s => labels.push(s)}, {get: (obj,k)=>obj[k] || (()=>{})});
   function element(id) {
@@ -16,7 +20,7 @@ function viewer(width, streaming) {
       dataset:{}, children:[], style:{}, classList:{add(){},toggle(){}},
       hasAttribute(name){return name in this}, getAttribute(name){return this[name]},
       setAttribute(name,value){this[name]=value},
-      clientWidth:width, clientHeight:id==="timeline"?124:316,
+      clientWidth:width, clientHeight:id==="timeline"?(radio?205:124):id==="response"?225:316,
       getContext:()=>ctx, value:id==="zoom"?"256":"",
       showModal(){this.open=true}, checkValidity:()=>true,
       replaceChildren(){}, insertRow:()=>({insertCell:()=>({appendChild(){}})})
@@ -30,7 +34,7 @@ function viewer(width, streaming) {
     translated.push(el);
   }
   assert.ok(translated.length>=30);
-  const document={documentElement:{}, getElementById:id=>elements[id],
+  const document={body:element("body"),documentElement:{}, getElementById:id=>elements[id],
     querySelectorAll:()=>translated, createElement:element};
   const sandbox={document,navigator:{language:"en"},performance,devicePixelRatio:1,
     setTimeout(){},clearTimeout(){},requestAnimationFrame(){},addEventListener(){},
@@ -42,8 +46,8 @@ function viewer(width, streaming) {
   vm.createContext(sandbox);
   const run=expr=>vm.runInContext(expr,sandbox);
   // Drive polling explicitly in the mock event loop.
-  run(script.replace("if(live)poll();","").replace("const $=id=>",streaming?
-    'globalThis.samples=D.frames; Object.assign(D,{source:"BOARD DMA",streaming:true,frames:[],count:180,status:"Waiting for terminal"}); const $=id=>':
+  run((radio?rfScript:script).replace("if(live)poll();","").replace("const $=id=>",streaming?
+    'globalThis.samples=D.frames; Object.assign(D,{source:"BOARD DMA",streaming:true,frames:[],count:samples.length,status:"Waiting for terminal"}); const $=id=>':
     "const $=id=>"));
   return {run,el:elements,labels,packets,document};
 }
@@ -76,6 +80,27 @@ async function check() {
     assert.equal(run("validProfile([[1,5,1],[2,4,1],[3,1,0]])"),false);
     run("points=[[1,3,0],[2,2,0],[3,1,0]];draw()");
     assert.equal(el.dist.textContent,"—");
+  }
+  for(const width of [340,810]){
+    const {run,el,labels,packets}=viewer(width,true,true);
+    packets.push({start:0,status:"Receiving",frames:run("samples.slice(0,33)")});
+    await run("poll()");
+    assert.equal(el.heading.textContent,"Possible hand");
+    assert.ok(+el.shift.textContent < -2.4);
+    assert.ok(+el.drop.textContent > 50);
+    assert.ok(labels.includes("MHz"));
+    assert.equal(el.dist.textContent,undefined);
+    el.th.onclick();
+    assert.match(el.heading.textContent,/มือ/);
+    assert.equal(el.halfWave.textContent,"0–2.05 µs");
+    run("seek(5)");
+    assert.match(el.heading.textContent,/ฐาน/);
+    el.en.onclick();el.play.onclick();
+    packets.push({start:33,status:"Complete",frames:run("samples.slice(33)")});
+    await run("poll()");
+    assert.equal(el.heading.textContent,"Near baseline");
+    run("offline=true;draw()");
+    assert.equal(el.shift.textContent,"—");
   }
   const {run,el,packets}=viewer(810,true);
   assert.equal(el.play.disabled,true);

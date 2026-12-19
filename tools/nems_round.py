@@ -142,7 +142,14 @@ def run_round(options: Options, *, run_step, wait, sleep, lock: Path, busy, out:
             folders[step.stage, step.band] = folder
     for band in options.bands:
         runs = [folders[stage, band] for stage in nems.LABELS]
-        results[band] = band_result(runs, options.hand, out)
+        try:
+            results[band] = band_result(runs, options.hand, out)
+        except (ValueError, KeyError, OSError) as exc:
+            # Always retain the raw run locations for scope replay, even if the
+            # air reference is too weak to construct a trustworthy mask.
+            record.update(failed_band=band, analysis_error=str(exc))
+            save("ANALYSIS_FAILED")
+            raise
     save("COMPLETE")
     return 0
 

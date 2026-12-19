@@ -28,7 +28,7 @@ Select **EN** or **TH** at any time without resetting the frame or calibration. 
 - OUT1 is the normalised command before the DAC. IN2 measures the Y splitter reference. IN1 is total coil response including direct coupling and noise. The ADC traces show the same 512-sample segment (17 of 32) of each frame in raw counts. The command is a template and can have a different time origin. Each trace has its own scale. Spectrum uses a Hann window and dB relative to each channel peak.
 - The Phase 3B detector uses the full frame. Keep the coil clear during AIR CAL (45 frames, about 1.51 s). MOVING indicates rapid change. OFFSET indicates persistent change, including possible drift. QUIET is near baseline. The scores do not identify an object or hand. CSV exports per-frame statistics. Frame time comes from the sampling clock.
 
-**Bench limitation.** Two prior 1 cm hand trials showed no sustained change in this low band. The separate RF results require further analysis. This viewer uses the existing 19.53–175.78 kHz stream only. No RF mode or firmware change is included.
+**Bench limitation.** Two prior 1 cm hand trials showed no sustained change in this low band. The separate RF results require further analysis. This viewer uses the existing 19.53–175.78 kHz stream only. For the separate opt-in RF mode see [Phase 3D](RESONANCE.md).
 
 ### Experimental gap calibration
 
@@ -45,7 +45,7 @@ Use at least three distinct gaps. Each frame uses the proxy `hypot(Δ magnitude,
 - OUT1 เป็นคำสั่งส่งก่อน DAC ส่วน IN2 วัดที่จุด Y และ IN1 รับสัญญาณรวมจากขดลวด รวมการคัปปลิงตรงและสัญญาณรบกวน แสดง ADC ทั้งสองช่องจากช่วงที่ 17 ใน 32 ของเฟรมเดียวกัน ช่วงละ 512 ตัวอย่าง คำสั่งส่งเป็นแม่แบบที่อาจเริ่มคนละเวลากับ ADC แต่ละช่องแยกสเกล สเปกตรัมใช้หน้าต่าง Hann และ dB เทียบค่าสูงสุดรายช่อง
 - ตัวตรวจจับ Phase 3B ใช้เฟรมเต็ม ช่วง AIR CAL ให้เว้นเหนือขดลวดว่าง 45 เฟรมแรก ประมาณ 1.51 วินาที MOVING คือสัญญาณเปลี่ยนเร็ว OFFSET คือสัญญาณเปลี่ยนค้างซึ่งอาจเกิดจาก drift ส่วน QUIET คือใกล้ค่าพื้นฐาน สถานะเหล่านี้ไม่ยืนยันชนิดวัตถุหรือมือ ส่งออกสถิติรายเฟรมด้วย CSV เวลาอิงนาฬิกาตัวอย่าง
 
-**ข้อจำกัดจากผลทดลอง** ที่ระยะ 1 ซม. ย่านต่ำยังแยกมือจากพื้นหลังไม่ได้ชัดทั้งสองรอบ ผลย่าน RF ต้องวิเคราะห์เพิ่ม GUI นี้ใช้ย่านเดิม 19.53–175.78 kHz เท่านั้น ไม่มีการเพิ่มโหมด RF หรือเปลี่ยน firmware
+**ข้อจำกัดจากผลทดลอง** ที่ระยะ 1 ซม. ย่านต่ำยังแยกมือจากพื้นหลังไม่ได้ชัดทั้งสองรอบ ผลย่าน RF ต้องวิเคราะห์เพิ่ม GUI นี้ใช้ย่านเดิม 19.53–175.78 kHz เท่านั้น สำหรับโหมด RF แยกดู [Phase 3D](RESONANCE.md)
 
 ### สอบเทียบระยะเชิงทดลอง
 
