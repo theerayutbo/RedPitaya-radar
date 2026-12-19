@@ -43,7 +43,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.5"
+AGENT_VERSION = "2026-12-19.6"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -527,29 +527,49 @@ def outputs_off(rp: Any, warnings: list[str]) -> tuple[bool, list[Any]]:
     return final == [False, False], first + final
 
 
+_DEFERRED: list[int] = []
+
+
+def _defer(signum: int, frame: Any) -> None:
+    _DEFERRED.append(int(signum))
+
+
 def _block_signals() -> Any:
-    """Hold SIGALRM/TERM/INT/HUP pending while outputs are switched off."""
-    try:
-        return signal.pthread_sigmask(signal.SIG_BLOCK, GUARDED_SIGNALS)
+    """Hold SIGALRM/TERM/INT/HUP while outputs are switched off.
+
+    The mask blocks them in this thread only. A process-directed signal can still land on another
+    thread that does not block it (numpy and BLAS start such threads), and Python then runs the handler
+    here anyway, mid-cleanup. So the handlers are also replaced by a recorder until cleanup is done.
+    """
+    _DEFERRED.clear()
+    try:  # the mask first, in one call, as before: this thread is covered at once
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, GUARDED_SIGNALS)
     except (AttributeError, ValueError, OSError):
-        return None
-
-
-def _drop_pending_and_unblock(old_mask: Any) -> list[int]:
-    """Discard signals that arrived during cleanup (it is complete), then restore the mask."""
-    if old_mask is None:
-        return []
-    pending = sorted(int(s) for s in signal.sigpending() if s in GUARDED_SIGNALS)
-    saved: dict[int, Any] = {}
-    for sig in pending:
+        mask = None
+    handlers: dict[int, Any] = {}
+    for sig in GUARDED_SIGNALS:
         try:
-            saved[sig] = signal.signal(sig, signal.SIG_IGN)
-        except (ValueError, OSError):
+            handlers[int(sig)] = signal.signal(sig, _defer)
+        except (ValueError, OSError):  # not the main thread: the mask is all there is
             pass
-    signal.pthread_sigmask(signal.SIG_SETMASK, old_mask)
-    for sig, handler in saved.items():
+    return mask, handlers
+
+
+def _drop_pending_and_unblock(state: Any) -> list[int]:
+    """Discard signals that arrived during cleanup (it is complete), restore the mask and handlers."""
+    mask, handlers = state
+    pending: list[int] = []
+    if mask is not None:
+        pending = [int(s) for s in signal.sigpending() if s in GUARDED_SIGNALS]
+        for sig in pending:
+            try:
+                signal.signal(sig, signal.SIG_IGN)
+            except (ValueError, OSError):
+                pass
+        signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+    for sig, handler in handlers.items():
         signal.signal(sig, handler)
-    return pending
+    return sorted(set(pending) | set(_DEFERRED))
 
 
 # ------------------------------------------------------------------ the job

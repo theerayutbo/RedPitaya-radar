@@ -477,6 +477,7 @@ class BoardAgentFrameTests(AgentCase):
 
     def test_signals_at_the_start_of_cleanup_cannot_skip_the_off_step(self):
         import signal
+        import threading
         fake = FakeBoard(trigger_hook=lambda: (_ for _ in ()).throw(RuntimeError("boom")))
         for sig, handler in ((signal.SIGALRM, ba._timeout), (signal.SIGTERM, ba._interrupt)):
             with self.subTest(sig):
@@ -484,12 +485,59 @@ class BoardAgentFrameTests(AgentCase):
                 try:
                     board = self.board(fake)
                     env = board.env()
-                    env.disarm_deadline = lambda sig=sig: os.kill(os.getpid(), sig)
+                    # aimed at this (blocked) thread, so it stays pending whatever other threads exist
+                    env.disarm_deadline = lambda sig=sig: signal.pthread_kill(threading.main_thread().ident, sig)
                     code, meta, _ = ba.run_job(frame_job(), {"out1": template(), "out2": template()}, env)
                 finally:
                     signal.signal(sig, previous)
                 self.assertEqual(code, ba.EXIT_ERROR, meta)
                 self.assertTrue(meta["outputs_off_confirmed"])
+                self.assertEqual(fake.enabled, [False, False])
+                self.assertIn(int(sig), meta["signals_during_cleanup"])
+
+    def test_signals_during_cleanup_are_held_even_with_other_threads_running(self):
+        """A process-directed signal can land on any thread that does not block it (numpy/BLAS start
+        such threads). Blocking in the main thread alone then fails; cleanup must still finish."""
+        import signal
+        import threading
+        stop = threading.Event()
+        worker = threading.Thread(target=stop.wait, daemon=True)  # a thread that does not block the signals
+        worker.start()
+        self.addCleanup(stop.set)
+        for sig, handler in ((signal.SIGALRM, ba._timeout), (signal.SIGTERM, ba._interrupt)):
+            with self.subTest(sig):
+                failed = []
+
+                def boom():
+                    failed.append(True)
+                    raise RuntimeError("boom")
+                fake = FakeBoard(trigger_hook=boom)
+                board = self.board(fake)
+                env = board.env()
+                load = env.load_rp
+
+                def load_rp(sig=sig):
+                    rp = load()
+                    disable = rp.rp_GenOutDisable
+
+                    def kill_then_disable(ch):
+                        if failed:  # only in cleanup: the body has already failed
+                            os.kill(os.getpid(), sig)  # arrives in the middle of switching the outputs off
+                            for _ in range(100):  # wait until it is recorded or held, not a fixed delay
+                                if sig in ba._DEFERRED or sig in signal.sigpending():
+                                    break
+                                time.sleep(0.01)
+                        return disable(ch)
+                    rp.rp_GenOutDisable = kill_then_disable
+                    return rp
+                env.load_rp = load_rp
+                previous = signal.signal(sig, handler)
+                try:
+                    code, meta, _ = ba.run_job(frame_job(), {"out1": template(), "out2": template()}, env)
+                finally:
+                    signal.signal(sig, previous)
+                self.assertEqual(code, ba.EXIT_ERROR, meta)
+                self.assertTrue(meta["outputs_off_confirmed"], meta)
                 self.assertEqual(fake.enabled, [False, False])
                 self.assertIn(int(sig), meta["signals_during_cleanup"])
 
