@@ -18,7 +18,7 @@ The RF viewer accepts saved five-point profiles in live and replay modes. No boa
 python3 -m tools.prism_scope --rf --stream-demo --lang th
 ```
 
-The demo does not transmit. Real RF requires a separate live command and terminal confirmation. On Board A the RF path measured so far is `--board-frames --band rf` (one frame per 5.6 s, 2026-12-19); `--rf --live` (`rf_track`) has not run on a board yet. เป้าหมาย 8 เฟรมต่อวินาที ยังไม่ได้ยืนยันกับบอร์ดจริง
+The demo does not transmit. Real RF requires a separate live command and terminal confirmation. Measured on Board A on 2026-12-19: `--rf --live` (`rf_track`) 7.98 frames/s, but its tracker marked hand frames LOW QUALITY; `--board-frames --band rf` (agent mode `track`) 7.98 frames/s and showed the hand. วัดบนบอร์ดจริงแล้วทั้งสองทาง ได้ราว 8 เฟรม/วินาที
 
 ## Phase 3C · PRISM–R Coil Scope · EN / TH
 
@@ -28,11 +28,11 @@ The demo does not transmit. Real RF requires a separate live command and termina
 python3 -m tools.prism_scope --stream-demo --lang th
 ```
 
-On Board A the viewer runs frame by frame through the `board frame` session (`--board-frames --band low|rf`, 5.6 s per frame measured on Board A, low band or RF). The DMA stream (about 30 frames/s, low band) has not run on a board yet. บนบอร์ด A ใช้ทางวัดทีละเฟรมเป็นหลัก ส่วน DMA ยังไม่เคยรันบนบอร์ด Gap calibration is experimental. [ผลทดลองเดิม](docs/NEMS.md) ยังแยกมือที่ 1 ซม. ในย่านต่ำไม่ได้ชัดเจน โหมดนี้ไม่เปิด RF
+On Board A the viewer runs frame by frame through the `board frame` session (`--board-frames --band low|rf`, frames looped on the board, 7.98 frames/s measured on Board A, low band or RF). The DMA stream (about 30 frames/s, low band) ran on Board A once, without a hand. บนบอร์ด A ใช้ทางวัดทีละเฟรมเป็นหลัก ส่วน DMA ย่านต่ำรันบนบอร์ดแล้วหนึ่งรอบ Gap calibration is experimental. [ผลทดลองเดิม](docs/NEMS.md) ยังแยกมือที่ 1 ซม. ในย่านต่ำไม่ได้ชัดเจน โหมดนี้ไม่เปิด RF
 
 ## Phase 3B · Live near-field motion
 
-[คู่มือ Phase 3B และกราฟตัวอย่าง](docs/NEMS-LIVE.md) · รันเดโมด้วย `python3 -m tools.nems_live --demo` แสดงสถานะใน Terminal และบันทึกข้อมูลสำหรับ replay โหมดบอร์ดใช้ AXI DMA สองช่องกับสาย PRISM เดิม เป็นรอบจำกัดเวลาที่อัตราตามนาฬิกา 29.8 เฟรม/วินาที ผ่านการทดสอบจำลอง ยังไม่ได้ทดสอบ Phase 3B บนบอร์ดจริง
+[คู่มือ Phase 3B และกราฟตัวอย่าง](docs/NEMS-LIVE.md) · รันเดโมด้วย `python3 -m tools.nems_live --demo` แสดงสถานะใน Terminal และบันทึกข้อมูลสำหรับ replay โหมดบอร์ดใช้ AXI DMA สองช่องกับสาย PRISM เดิม เป็นรอบจำกัดเวลาที่อัตราตามนาฬิกา 29.8 เฟรม/วินาที ผ่านการทดสอบจำลอง และรันบนบอร์ด A ครั้งแรกวันที่ 2026-12-19 ได้ 180 เฟรมใน 6.05 วินาที (ไม่มีมือ)
 
 ## Phase 3A · Near-field sensing
 

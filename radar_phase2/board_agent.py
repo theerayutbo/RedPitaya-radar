@@ -43,7 +43,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.2"
+AGENT_VERSION = "2026-12-19.3"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -130,6 +130,7 @@ class AgentEnv:
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self.stream_sink: Callable | None = None
+        self.record_sink: Callable | None = None
         self.load_rp = load_rp
         self.sys_root = sys_root
         self.run_cmd = run_cmd or _run_cmd
@@ -739,9 +740,89 @@ def rf_snapshots(rp, env, meta, count, timeout):
     return EXIT_OK
 
 
+TRACK_MAX = 240
+TRACK_MAX_S = 30.0
+TRACK_MIN_PERIOD_S = 0.125
+TRACK_MAX_PERIOD_S = 2.0
+TRACK_SLACK_S = 5.0
+RECORD = GUARD + 2 * FRAME
+RECORD_HEADER = struct.Struct("<4sId4I")
+
+
+def send_record(index, elapsed, trig, written, data):
+    out = sys.stdout.buffer
+    out.write(RECORD_HEADER.pack(b"FRM1", index, elapsed, trig[0], trig[1], written[0], written[1]))
+    out.write(data.astype("<i2", copy=False).tobytes())
+    out.flush()
+
+
+def track_frames(rp, env, meta, count, timeout, decimation, period, deadline):
+    """Finite coil frames looped on the board, each sent as a full record (guard, frame, TX-off window).
+
+    Every frame is its own single-period burst; OUT1 is disabled and both outputs read back off
+    before the record leaves the board. The deadline is re-armed only at the top of a frame, while
+    both outputs read back off, so it never extends with an output enabled. A run budget bounds the
+    whole loop. Not yet run on a real board.
+    """
+    channels = (rp.RP_CH_1, rp.RP_CH_2)
+    trigger = meta["capabilities"]["both_trigger"]
+    if not hasattr(rp, "rp_AcqAxiGetBufferFillState"):
+        raise Refused("track requires AXI fill-state readback")
+    meta.update(outputs_requested=[1], streamed=0)
+    first = previous = None
+    began = env.monotonic()
+    for index in range(count):
+        if any(get(rp, "rp_GenOutIsEnabled", ch) for ch in channels):
+            raise Refused("an output is enabled between track frames")
+        if env.monotonic() - began > count * period + TRACK_SLACK_S:
+            raise TimeoutError("track run exceeded its time budget")
+        if not env.arm_deadline(float(deadline)):
+            raise Refused("the board-side deadline could not be re-armed")
+        ring = setup_acquisition(rp, env, meta, FRAME, decimation)
+        if previous is not None:
+            env.sleep(max(0., previous + period - env.monotonic()))
+        if any(get(rp, "rp_AcqAxiGetBufferFillState", ch) for ch in channels):
+            raise Refused("stale acquisition before the trigger")
+        meta["outputs_ever_enabled"] = True
+        ok(rp.rp_GenOutEnable(channels[0]), "OUT1 enable")
+        if not get(rp, "rp_GenOutIsEnabled", channels[0]) or get(rp, "rp_GenOutIsEnabled", channels[1]):
+            raise RuntimeError("unexpected output state before a track frame")
+        previous = env.monotonic()
+        if first is None:
+            first = previous
+        ok(getattr(rp, trigger)(), trigger)
+        while not frame_complete(rp, []):
+            if env.monotonic() - previous >= timeout:
+                raise TimeoutError("track frame completion timeout")
+            env.sleep(POLL_S)
+        ok(rp.rp_GenOutDisable(channels[0]), "OUT1 disable")
+        if any(get(rp, "rp_GenOutIsEnabled", ch) for ch in channels):
+            raise RuntimeError("an output is not off after a track frame")
+        trig = [int(get(rp, "rp_AcqAxiGetWritePointerAtTrig", ch)) for ch in channels]
+        now = pointers(rp)
+        if trig[0] != trig[1] or not all(0 <= p < ring for p in (*trig, *now)):
+            raise RuntimeError("invalid track trigger alignment")
+        written = [(p - trig[0]) % ring for p in now]
+        if any(not 2 * FRAME - 2 <= n <= 2 * FRAME + 16 for n in written):
+            raise RuntimeError(f"unexpected track record length {written}")
+        data = np.stack([read_record(rp, ch, (trig[0] - GUARD) % ring, ring, FRAME) for ch in channels])
+        ok(rp.rp_AcqStop(), "track stop")
+        for ch in channels:
+            ok(rp.rp_AcqAxiEnable(ch, False), "track AXI disable")
+        if np.any(np.abs(data.astype(np.int32)) >= 8100):
+            raise RuntimeError("clipped track frame")
+        reference = float(np.std(data[1, GUARD:GUARD + FRAME]))
+        if reference < 3 or float(np.std(data[1, GUARD + FRAME + GUARD:-1])) > max(3., .1 * reference):
+            raise RuntimeError("missing reference or non-quiet TX-off window")
+        env.record_sink(index, previous - first, trig, written, data)
+        meta.update(streamed=index + 1, written_after_trigger=written, trigger_pointer=trig)
+    meta.update(filled=True, capture_s=env.monotonic() - first)
+    return EXIT_OK
+
+
 def _body(job, arrays, env, meta, out, state) -> int:
     mode = job.get("mode")
-    if mode not in ("check", "off", "dry", "frame", "stream", "rf_track"):
+    if mode not in ("check", "off", "dry", "frame", "stream", "rf_track", "track"):
         raise Refused(f"unknown mode {mode!r}")
     want = job.get("board")
     if (not isinstance(want, dict) or set(want) != {"host", "mac"}
@@ -763,6 +844,20 @@ def _body(job, arrays, env, meta, out, state) -> int:
     outputs: tuple[int, ...] = (1, 2)
     decimation = DECIMATION
     count = 1
+    period = 0.0
+    if mode == "track":
+        count, period = job.get("frames"), job.get("period_s")
+        if (job.get("allow_track") is not True or env.record_sink is None
+                or type(count) is not int or not 1 <= count <= TRACK_MAX
+                or type(period) not in (int, float) or not TRACK_MIN_PERIOD_S <= period <= TRACK_MAX_PERIOD_S
+                or count * period > TRACK_MAX_S):
+            raise Refused("explicit finite track approval, frame count and period required")
+        wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame")
+        if (outputs != (1,) or np.any(wave2) or 2 * amplitude > job["approved_vmax"] or post != FRAME
+                or (decimation == 1 and job.get("allow_rf") is not True)):
+            raise Refused("track requires OUT1 only, half approved peak, the full post window, "
+                          "and RF approval at decimation 1")
+        meta["decimation"] = decimation
     if mode == "rf_track":
         count = job.get("frames")
         if (job.get("allow_rf") is not True or job.get("allow_stream") is not True
@@ -830,6 +925,8 @@ def _body(job, arrays, env, meta, out, state) -> int:
     env.sleep(GEN_SETTLE_S)
     if mode == "rf_track":
         return rf_snapshots(rp, env, meta, count, timeout_s)
+    if mode == "track":
+        return track_frames(rp, env, meta, count, timeout_s, decimation, float(period), float(deadline))
     ring = setup_acquisition(rp, env, meta, post, decimation)
     channels = (rp.RP_CH_1, rp.RP_CH_2)
 
@@ -918,6 +1015,7 @@ def entry(payload: bytes) -> int:
         lock_dir=os.environ.get("PRISM_R_LOCK_DIR", "/run"),
     )
     env.stream_sink = send_dma_frame
+    env.record_sink = send_record
     code, data = execute(payload, env)
     try:
         sys.stdout.buffer.write(data)

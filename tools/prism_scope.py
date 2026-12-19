@@ -17,7 +17,7 @@ import numpy as np
 from radar_phase2 import __main__ as cli
 from radar_phase2 import board_transport as bt
 from radar_phase2 import dma_stream as dma
-from radar_phase2.coil_session import MAX_FRAMES, coil_frames
+from radar_phase2.coil_track import check_plan, track_frames
 from radar_phase2.core import Scene, synthesize
 from radar_phase2.output import json_text
 from tools import coil_metrics
@@ -347,7 +347,8 @@ def stream(args, folder):
 BANDS = {"low": 256, "rf": 1}
 BAND_TEXT = {256: dict(rate="488.281 kSa/s", sweep="19.53 → 175.78 kHz", period="1.049 ms"),
              1: dict(rate="125 MSa/s", sweep="5 → 45 MHz", period="4.096 µs")}
-FRAME_GAP_S = 5.6  # host time per frame in the scope, measured 2026-12-19 06:22 UTC (20 frames)
+FRAME_GAP_S = 5.6  # one SSH job per frame (old runs), measured 2026-12-19 06:22 UTC (20 frames)
+PERIOD_S = 0.125  # frames looped on the board (agent mode track): 7.98 frames/s measured 2026-12-19 07:29
 WIRING = "PRISM coil, round C/D: OUT1 -> Y -> TX coil and IN2, IN1 = RX Donut, OUT2 open, no pad"
 CSV_KEYS = ("i", "t", "state", "value", "change", "motion", "offset", "mag", "phase", "pickup", "peak", "txoff")
 
@@ -408,10 +409,11 @@ def frames_offline(folders, air_frames=3):
 
 
 def board_frames(args, folder):
-    """Finite frames through the `board frame` session, shown in the viewer as each one completes.
+    """Finite coil frames looped on the board in one SSH job (agent mode ``track``), shown as they arrive.
 
-    Each frame is its own finite OUT1 burst with outputs confirmed off before it is shown, so freezing
-    or closing the viewer never leaves an output on. The first ``--air-frames`` set the baseline.
+    Each frame is its own finite OUT1 burst; OUT1 reads back off on the board before the record is
+    sent, and the run ends with a separate "off" job, so freezing or closing the viewer never leaves
+    an output on. The first ``--air-frames`` set the baseline.
     """
     if not (args.allow_board_code and args.coil_wiring):
         raise ValueError("Board frames need --allow-board-code and --coil-wiring")
@@ -421,26 +423,28 @@ def board_frames(args, folder):
         raise ValueError("--band must be low or rf")
     if type(args.air_frames) is not int or args.air_frames < 2:
         raise ValueError("--air-frames must be at least 2")
-    if type(args.frames) is not int or not args.air_frames < args.frames <= MAX_FRAMES:
-        raise ValueError(f"--frames must exceed --air-frames and be at most {MAX_FRAMES}")
+    if type(args.frames) is not int or args.frames <= args.air_frames:
+        raise ValueError("--frames must exceed --air-frames")
     make_note(getattr(args, "name", None), getattr(args, "note", None))
     decimation = BANDS[args.band]
+    period = getattr(args, "period", None) or PERIOD_S
+    check_plan(decimation, args.frames, period)
     template = coil_template()
     thai = args.lang == "th"
-    data = dict(tx=np.round(template[:N], 6).tolist(), fs=125e6 / decimation, dt=FRAME_GAP_S,
+    data = dict(tx=np.round(template[:N], 6).tolist(), fs=125e6 / decimation, dt=period,
                 warmup=args.air_frames, frames=[], source="BOARD FRAMES", status="Waiting for terminal",
                 count=args.frames, language=args.lang, axis="frame", band=BAND_TEXT[decimation])
     status: dict[str, Any] = dict(mode="scope", step="board-frames", status="STARTED", device_access_attempted=False,
                   started_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), approved_vmax=args.vmax,
-                  repeat=args.frames, air_frames=args.air_frames, decimation=decimation,
+                  repeat=args.frames, air_frames=args.air_frames, decimation=decimation, track_mode=True,
+                  period_s=period,
                   radiates=decimation == 1, band_hz=[19531.25 * 256 / decimation, 175781.25 * 256 / decimation],
                   wiring=WIRING, metrics_kind="computed from measured records; thresholds experimental")
     tracker, rows, times = coil_metrics.Tracker(args.air_frames), [], []
-    start = time.monotonic()
 
     def on_frame(i, frame):
         rx, ref = frame["records"]["in1_codes"], frame["records"]["in2_codes"]
-        t = round(time.monotonic() - start, 3)
+        t = round(frame["elapsed_s"], 3)  # board clock: time since the first trigger
         times.append(t)
         row, view = frame_view(i, t, rx, ref, tracker, decimation, template, frame["amplitude_v"])
         rows.append(row)
@@ -465,9 +469,8 @@ def board_frames(args, folder):
             owner = f"PRISM-R scope pid {os.getpid()} {status['started_utc']}"
             results: list = []
             interval: dict[str, float] | None = None
-            start = time.monotonic()
             try:
-                coil_frames(transport, template, [decimation] * args.frames, owner, status, results, on_frame)
+                track_frames(transport, template, decimation, args.frames, period, owner, status, results, on_frame)
                 status["status"] = "COMPLETE"
             except BaseException as exc:
                 status.update(status="STOPPED", error=f"{type(exc).__name__}: {exc}")
@@ -488,7 +491,7 @@ def board_frames(args, folder):
                                                     for r in rows]
                     (folder / "metrics.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
             print("ยืนยันปิดเอาต์พุตแล้ว" if thai else "Outputs off confirmed.")
-            dt = interval["mean"] if interval else FRAME_GAP_S
+            dt = interval["mean"] if interval else period
             refresh["snapshot"] = lambda: (folder / "scope.html").write_text(
                 html(dict(data, source="REPLAY / BOARD FRAMES", status="Complete", dt=dt)), encoding="utf-8")
             refresh["snapshot"]()
@@ -518,9 +521,11 @@ def main():
     g.add_argument("--replay-frames", type=Path, nargs="+", metavar="RUN",
                    help="Recorded board-frame run folders of one band, in time order")
     p.add_argument("--band", choices=tuple(BANDS), help="--board-frames: low (19.5-176 kHz) or rf (5-45 MHz)")
-    p.add_argument("--air-frames", type=int, default=3, help="--board-frames: baseline frames, coil clear")
+    p.add_argument("--air-frames", type=int,
+                   help="baseline frames, coil clear (board frames: default 12; replay of older runs: 3)")
+    p.add_argument("--period", type=float, help="--board-frames: seconds between frames (0.125..2, default 0.125)")
     p.add_argument("--rf", action="store_true", help="RF tracker. With --live transmits 5–45 MHz on OUT1")
-    p.add_argument("--frames", type=int, help="RF 24–56, low band 100–210; board frames: default 20")
+    p.add_argument("--frames", type=int, help="RF 24–56, low band 100–210; board frames: default 120 (15 s)")
     p.add_argument("--name", help="Run name, kept in note.json beside the run (also editable with ✎)")
     p.add_argument("--note", help="Run note, kept in note.json beside the run (also editable with ✎)")
     p.add_argument("--out", type=Path, default=Path("runs"))
@@ -534,7 +539,8 @@ def main():
         if args.board_frames:
             if args.band is None or args.rf:
                 raise ValueError("--board-frames needs --band low or rf (not --rf)")
-            args.frames = 20 if args.frames is None else args.frames
+            args.frames = 120 if args.frames is None else args.frames
+            args.air_frames = 12 if args.air_frames is None else args.air_frames
         else:
             if args.frames is None:
                 args.frames = dma.ba.RF_MAX if args.rf else 180
@@ -550,7 +556,8 @@ def main():
             p.error(str(exc))
     elif args.replay_frames:
         path = folder / "scope.html"
-        path.write_text(html(dict(frames_offline(args.replay_frames, args.air_frames), language=args.lang)),
+        air = 3 if args.air_frames is None else args.air_frames
+        path.write_text(html(dict(frames_offline(args.replay_frames, air), language=args.lang)),
                         encoding="utf-8")
         print(path)
         if not args.no_open:

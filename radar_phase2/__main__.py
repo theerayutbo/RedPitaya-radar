@@ -14,6 +14,7 @@ import numpy as np
 from . import board_agent as ba
 from . import board_transport as bt
 from .coil_session import coil_frames
+from .coil_track import check_plan, track_frames
 from .core import GRID, Scene, analyze, simulate, synthesize
 from .hardware import CAPTURE_TIMEOUT_S, MAX_OUTPUT_PEAK_V, MockTransport, preflight, run_hil
 from .output import folder, json_text, replay, save
@@ -35,6 +36,10 @@ def parser():
             sub.add_argument("--repeat", type=int, default=1, help="frame: number of frames in one session (1..50)")
             sub.add_argument("--rf", action="store_true",
                              help="frame: play the real 5-45 MHz chirp (decimation 1); it radiates, owner approval only")
+            sub.add_argument("--track", action="store_true",
+                             help="frame: loop the frames on the board in one SSH job (--repeat up to 240)")
+            sub.add_argument("--period", type=float,
+                             help="frame --track: seconds between frames (0.125..2, at most 30 s per run)")
         if name in ("hil", "board"):
             sub.add_argument("--allow-board-code", action="store_true",
                              help="Permit running the PRISM-R agent on Board A from memory")
@@ -143,22 +148,38 @@ def board_frame(args, status, out) -> dict:
         raise RuntimeError("a frame into the PRISM coil needs --coil-wiring, the owner's statement of the wiring")
     if args.vmax is None or not 0 < args.vmax <= MAX_OUTPUT_PEAK_V:
         raise RuntimeError(f"a frame needs --vmax in (0, {MAX_OUTPUT_PEAK_V}] V, the owner's approval")
-    if not 1 <= args.repeat <= MAX_COIL_FRAMES:
+    decimation = 1 if args.rf else ba.DECIMATION
+    track = getattr(args, "track", False)
+    period = getattr(args, "period", None)
+    if track:
+        period = 0.125 if period is None else period
+        try:
+            check_plan(decimation, args.repeat, period)
+        except ValueError as exc:
+            raise RuntimeError(f"--track: {exc}") from None
+    elif period is not None:
+        raise RuntimeError("--period applies to --track only")
+    elif not 1 <= args.repeat <= MAX_COIL_FRAMES:
         raise RuntimeError(f"--repeat must be 1..{MAX_COIL_FRAMES}, got {args.repeat}")
     template = np.asarray(synthesize(scene_for(args))["out1"], dtype=float).reshape(-1)
     config = bt.load_board()
     runner = board_runner(args, config)
     transport = bt.RedPitayaTransport(runner, wiring_confirmed=True, allow_board_code=True,
                                       approved_vmax=args.vmax, board=bt.board_identity(config))
-    decimation = 1 if args.rf else ba.DECIMATION
     scale = ba.DECIMATION / decimation
     status.update(approved_vmax=args.vmax, repeat=args.repeat, decimation=decimation, radiates=bool(args.rf),
                   band_hz=[19531.25 * scale, 175781.25 * scale],
                   wiring="PRISM coil, round C/D: OUT1 -> Y -> TX coil and IN2, IN1 = RX Donut, OUT2 open, no pad")
     results: list[dict] = []
     try:
-        coil_frames(transport, template, [decimation] * args.repeat, owner_text(args), status, results)
+        if track:
+            status.update(track_mode=True, period_s=period)
+            track_frames(transport, template, decimation, args.repeat, period, owner_text(args), status, results)
+        else:
+            coil_frames(transport, template, [decimation] * args.repeat, owner_text(args), status, results)
     finally:
+        if track and results:
+            status["frame_times_s"] = [round(r["elapsed_s"], 6) for r in results]
         if results:
             save_coil_frames(out, template, results, status)
         status["agent_sha256"] = runner.agent_sha256

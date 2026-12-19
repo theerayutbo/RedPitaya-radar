@@ -17,13 +17,15 @@ from radar_phase2.core import synthesize
 from tests.fake_rp import FakeBoard
 from tests.test_board_agent import Board
 from tests.test_cli_board import CONFIG, InProcessRunner
+from tests.test_coil_track import in_process_exchange
+from radar_phase2 import coil_track as ct
 from tools import nems
 from tools import prism_scope as scope
 
 
 def options(**kw):
     base = dict(board_frames=True, band="low", frames=5, air_frames=3, vmax=0.05, allow_board_code=True,
-                coil_wiring=True, lang="th", no_open=False, askpass=None, name=None, note=None)
+                coil_wiring=True, lang="th", no_open=False, askpass=None, name=None, note=None, period=0.125)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -52,6 +54,7 @@ class ScopeBoardCase(unittest.TestCase):
 
         return [mock.patch.object(bt, "SshRunner", return_value=InProcessRunner(board.env())),
                 mock.patch.object(bt, "board_session", session),
+                mock.patch.object(ct, "exchange", in_process_exchange(board)),
                 mock.patch("webbrowser.open", side_effect=self.urls.append)]
 
     def run_scope(self, args, answers, patches):
@@ -76,7 +79,8 @@ class BoardFramesScopeTests(ScopeBoardCase):
     def test_every_gate_is_checked_before_any_contact(self):
         never = AssertionError("the board must not be contacted")
         bad = [dict(allow_board_code=False), dict(coil_wiring=False), dict(vmax=None), dict(vmax=0.06),
-               dict(vmax=0), dict(band="hf"), dict(frames=3), dict(frames=101), dict(air_frames=1)]
+               dict(vmax=0), dict(band="hf"), dict(frames=3), dict(frames=241), dict(air_frames=1),
+               dict(period=0.05), dict(frames=200, period=0.2)]
         with mock.patch.object(bt, "SshRunner", side_effect=never), \
                 mock.patch.object(bt, "board_session", side_effect=never), \
                 mock.patch("builtins.input", side_effect=never):
@@ -114,7 +118,9 @@ class BoardFramesScopeTests(ScopeBoardCase):
         status = json.loads((self.folder / "status.json").read_text())
         self.assertEqual(status["status"], "COMPLETE")
         self.assertTrue(status["outputs_off_confirmed"])
-        self.assertEqual([e["mode"] for e in status["board_log"]], ["check"] + ["frame"] * 5 + ["off"])
+        self.assertEqual([e["mode"] for e in status["board_log"]], ["check", "track", "off"])  # one SSH job
+        self.assertEqual(status["track"]["streamed"], 5)
+        self.assertEqual(status["period_s"], 0.125)
         self.assertEqual(status["decimation"], 256)
         self.assertFalse(status["radiates"])
         self.assertEqual(len(status["frame_times_s"]), 5)
@@ -136,12 +142,11 @@ class BoardFramesScopeTests(ScopeBoardCase):
     def test_unconfirmed_shutdown_leaves_no_snapshot(self):
         fake = self.fake()
 
-        def stuck(transport, template, **kw):
-            transport.outputs_enabled = True
+        def stuck(runner, payload, count, on_record, budget_s):
             raise TimeoutError("no reply")
 
         patches = self.fake_board(fake) + [
-            mock.patch.object(bt.RedPitayaTransport, "capture_coil_frame", stuck),
+            mock.patch.object(ct, "exchange", stuck),
             mock.patch.object(bt.RedPitayaTransport, "outputs_off", lambda transport: None)]
         with self.assertRaises(TimeoutError):
             self.run_scope(options(), ["START", ""], patches)

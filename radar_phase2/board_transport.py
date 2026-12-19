@@ -203,6 +203,39 @@ def evaluate_capture(meta: dict[str, Any], codes: tuple[Any, Any], templates: tu
 
 
 # --------------------------------------------------------------- transport
+def coil_frame_result(meta: dict[str, Any], codes: tuple[np.ndarray, np.ndarray], template: np.ndarray, *,
+                      amplitude: float, approved_vmax: float, decimation: int,
+                      board: dict[str, Any]) -> dict[str, Any]:
+    """One PRISM coil frame as recorded on Board A: attestations from IN2 only, IN1 recorded.
+
+    Shared by the one-job-per-frame path and the on-board loop (agent mode ``track``).
+    """
+    full = evaluate_capture(meta, codes, (template, template), amplitude_v=amplitude)
+    evidence = full["evidence"]
+    ref = evidence["ch2"]
+    evidence.pop("template_similarity", None)
+    evidence["board"] = board
+    return {
+        "label": COIL_LABEL,
+        "reference": "IN2",
+        "decimation": decimation,
+        "sample_rate_hz": 125e6 / decimation,
+        "amplitude_v": amplitude,
+        "approved_vmax": approved_vmax,
+        "worst_case_dac_peak_v": meta.get("worst_case_dac_peak_v"),
+        "frame_origin_verified": bool(ref["origin_ok"]),
+        "common_adc_dac_trigger": bool(meta.get("trigger_source_ok") is True and evidence["same_trigger"]
+                                      and ref["origin_ok"]),
+        "board_timeout_armed": full["board_timeout_armed"],
+        "finite_burst_complete": bool(meta.get("filled") is True and ref["finite_ok"]),
+        "dropped_samples": full["dropped_samples"],
+        "clipped": full["clipped"],
+        "reference_volts_per_setting_volt": ref["gain"],
+        "evidence": evidence,
+        "records": {"in1_codes": codes[0], "in2_codes": codes[1]},
+    }
+
+
 class RedPitayaTransport:
     """Real Board A transport; usable by ``run_hil`` only after ``verify_capabilities``."""
 
@@ -332,34 +365,12 @@ class RedPitayaTransport:
             raise RuntimeError(f"{label}: board run {status} (exit {code}): {meta.get('error')}")
         self.capture_labels.append(label)
         codes = (np.asarray(out["ch1_codes"]), np.asarray(out["ch2_codes"]))
-        full = evaluate_capture(meta, codes, (t, t), amplitude_v=amplitude)
-        evidence = full["evidence"]
-        ref = evidence["ch2"]
-        for key in ("template_similarity",):
-            evidence.pop(key, None)
-        evidence["board"] = {k: meta.get(k) for k in (
+        board = {k: meta.get(k) for k in (
             "agent_version", "readback", "load_mode_set", "outputs_requested", "worst_case_dac_peak_v", "decimation",
             "trigger_source_ok", "averaging", "decimation_readback", "ring_samples", "capture_s",
             "outputs_readback", "warnings", "fpga_state", "signals_during_cleanup")}
-        return {
-            "label": COIL_LABEL,
-            "reference": "IN2",
-            "decimation": decimation,
-            "sample_rate_hz": 125e6 / decimation,
-            "amplitude_v": amplitude,
-            "approved_vmax": self.approved_vmax,
-            "worst_case_dac_peak_v": meta.get("worst_case_dac_peak_v"),
-            "frame_origin_verified": bool(ref["origin_ok"]),
-            "common_adc_dac_trigger": bool(meta.get("trigger_source_ok") is True and evidence["same_trigger"]
-                                          and ref["origin_ok"]),
-            "board_timeout_armed": full["board_timeout_armed"],
-            "finite_burst_complete": bool(meta.get("filled") is True and ref["finite_ok"]),
-            "dropped_samples": full["dropped_samples"],
-            "clipped": full["clipped"],
-            "reference_volts_per_setting_volt": ref["gain"],
-            "evidence": evidence,
-            "records": {"in1_codes": codes[0], "in2_codes": codes[1]},
-        }
+        return coil_frame_result(meta, codes, t, amplitude=amplitude, approved_vmax=self.approved_vmax,
+                                 decimation=decimation, board=board)
 
     def outputs_off(self) -> None:
         if self.frames_sent == 0:
