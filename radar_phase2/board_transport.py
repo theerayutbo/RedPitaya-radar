@@ -126,13 +126,21 @@ def evaluate_capture(meta: dict[str, Any], codes: tuple[Any, Any], templates: tu
     post = lengths.pop() - G - F
     if not G <= post <= F:
         raise ValueError(f"record length {G + F + post} does not hold {G} + {F} + a post window of {G}..{F}")
+    # The tail of a record is not always data: Board A sometimes writes one or two counts short, and
+    # the final sample read straight after completion has held stale ring values even with a full
+    # count (dec 32 and 8, 2026-12-19). Judge the post window over written samples, minus the last.
+    written_counts = meta.get("written_after_trigger")
+    valid_post = post
+    if isinstance(written_counts, list) and len(written_counts) == 2:
+        valid_post = min(post, min(int(w) for w in written_counts) - F)
+    valid_post = max(G, valid_post - 1)
     for name, raw, template in zip(("ch1", "ch2"), codes, templates):
         raw = np.asarray(raw)
         clipped = clipped or bool(np.any(np.abs(raw.astype(np.int32)) >= CLIP_CODES))
         x = raw.astype(float)
         dc = float(np.median(x[:G]))
         x -= dc
-        body, pre, after = x[G:G + F], x[:G], x[G + F:]
+        body, pre, after = x[G:G + F], x[:G], x[G + F:G + F + valid_post]
         s_body, s_pre, s_post = float(np.std(body)), float(np.std(pre)), float(np.std(after))
         s_onset = float(np.std(body[:ONSET_SAMPLES]))
         t = np.asarray(template, dtype=float)
@@ -344,8 +352,9 @@ class RedPitayaTransport:
         t = np.asarray(template, dtype=float)
         if t.shape != (ba.FRAME,) or not np.all(np.isfinite(t)) or np.max(np.abs(t)) > 1.0:
             raise ValueError(f"the coil template must be {ba.FRAME} finite samples within -1..1")
-        if type(decimation) is not int or decimation not in (DECIMATION, 1):
-            raise ValueError(f"decimation must be {DECIMATION} (stretched) or 1 (real 5-45 MHz), got {decimation!r}")
+        if type(decimation) is not int or decimation not in ba.DECIMATIONS:
+            raise ValueError(f"decimation must be one of {ba.DECIMATIONS} (256 stretched ... 1 real 5-45 MHz), "
+                             f"got {decimation!r}")
         if not self.capabilities_verified:
             raise RuntimeError("coil frame blocked: the capability check has not passed")
         amplitude = self.approved_vmax / 2

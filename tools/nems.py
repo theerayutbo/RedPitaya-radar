@@ -16,6 +16,8 @@ FRAME = M * N
 GUARD = 256
 THRESHOLD = 5.0
 LABELS = ("air before", "test", "air after")
+# The chirp played at 19.5-175.8 kHz (256), 0.156-1.406 MHz (32), 0.625-5.625 MHz (8), 5-45 MHz (1).
+DECIMATIONS = (1, 8, 32, 256)
 
 
 @dataclass
@@ -54,7 +56,7 @@ def transfer(capture: Capture, *, details=False):
     """Use interior chirps to avoid edge transients and common trigger delay."""
     rx, ref = capture.rx, capture.ref
     if (rx.ndim != 2 or rx.shape != ref.shape or rx.shape[1] != GUARD + 2 * FRAME
-            or not len(rx) or capture.decimation not in (1, 256)
+            or not len(rx) or capture.decimation not in DECIMATIONS
             or not 0 < capture.amplitude <= 0.05):
         raise ValueError("Invalid coil record geometry or settings")
     template = capture.template

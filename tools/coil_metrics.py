@@ -44,7 +44,7 @@ def measure(rx, ref, *, decimation: int, template, amplitude: float) -> dict[str
     if decimation == 1:
         band = (f >= PEAK_HZ[0]) & (f <= PEAK_HZ[1])
         peak = float(f[band][np.argmax(abs(h[band]))])
-    post = rx[nems.GUARD + nems.FRAME + nems.GUARD:]
+    post = rx[nems.GUARD + nems.FRAME + nems.GUARD:-1]  # the final sample is not always data
     return dict(decimation=decimation, key=key, value=ranges[key], ranges=ranges, peak_hz=peak,
                 txoff_rms=float(np.std(post - post.mean())), h_key=h[(f >= lo) & (f < hi)])
 

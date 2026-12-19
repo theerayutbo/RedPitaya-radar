@@ -197,7 +197,7 @@ class TrackHostTests(unittest.TestCase):
 
     def test_bad_plans_are_refused_before_the_lock(self):
         transport = self.transport(fake_board())
-        for args in ((8, 4, 0.125), (1, 0, 0.125), (1, ba.TRACK_MAX + 1, 0.125), (1, 4, 0.05), (1, 200, 0.2)):
+        for args in ((16, 4, 0.125), (1, 0, 0.125), (1, ba.TRACK_MAX + 1, 0.125), (1, 4, 0.05), (1, 200, 0.2)):
             with self.subTest(args), self.assertRaises(ValueError):
                 ct.track_frames(transport, TEMPLATE, *args, "owner", {}, [])
         self.assertEqual(self.sessions, [])
@@ -304,4 +304,78 @@ class TrackCliTests(unittest.TestCase):
         code = cli.main(["board", "frame", "--allow-board-code", "--coil-wiring", "--vmax", "0.05",
                          "--period", "0.2", "--out", str(self.out)])
         self.assertEqual(code, 2)
+        self.assertEqual(self.sessions, [])
+
+
+class MiddleBandTests(unittest.TestCase):
+    """Decimation 32 (0.156-1.406 MHz) and 8 (0.625-5.625 MHz) close the gap between 256 and 1."""
+
+    def run_agent(self, decimation, changes=None):
+        fake = fake_board()
+        board = Board(fake)
+        self.addCleanup(board.tmp.cleanup)
+        env = board.env()
+        records = []
+        env.record_sink = lambda i, t, trig, written, data: records.append(data.shape)
+        job, arrays = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, 0.05, decimation, 0.125))
+        job.update(changes or {})
+        rc, meta, _ = ba.run_job(job, arrays, env)
+        self.assertEqual(fake.enabled, [False, False])
+        return rc, meta, records, fake
+
+    def test_middle_bands_record_full_frames(self):
+        for decimation in (32, 8):
+            with self.subTest(decimation=decimation):
+                rc, meta, records, fake = self.run_agent(decimation)
+                self.assertEqual(rc, 0, meta)
+                self.assertEqual(records, [(2, RECORD)] * 3)
+                self.assertEqual((meta["decimation"], fake.acq["dec"]), (decimation, decimation))
+                self.assertTrue(meta["outputs_off_confirmed"])
+
+    def test_every_band_below_256_radiates_and_needs_rf_approval(self):
+        for decimation in (32, 8, 1):
+            with self.subTest(decimation=decimation):
+                rc, _, records, fake = self.run_agent(decimation, dict(allow_rf=False))
+                self.assertEqual(rc, ba.EXIT_REFUSED)
+                self.assertFalse(any(fake.ever_enabled))
+        rc, meta, _, _ = self.run_agent(256, dict(allow_rf=False))
+        self.assertEqual(rc, 0, meta)
+
+    def test_other_decimations_are_refused(self):
+        for decimation in (2, 4, 16, 64, 128, 512):
+            with self.subTest(decimation=decimation):
+                with self.assertRaises(ValueError):
+                    ct.request(TEST_BOARD, TEMPLATE, 3, 0.05, decimation, 0.125)
+                rc, _, _, fake = self.run_agent(8, dict(decimation=decimation))
+                self.assertEqual(rc, ba.EXIT_REFUSED)
+                self.assertFalse(any(fake.ever_enabled))
+
+    def test_the_bands_join_without_a_gap(self):
+        edges = sorted((19531.25 * 256 / d, 175781.25 * 256 / d) for d in ct.DECIMATIONS)
+        self.assertEqual(edges[0][0], 19531.25)
+        self.assertEqual(edges[-1][1], 45e6)
+        for (_, hi), (lo, _) in zip(edges, edges[1:]):
+            self.assertLess(lo, hi)
+
+
+class MiddleBandCliTests(TrackCliTests):
+    def test_cli_middle_band_needs_rf_and_saves_the_band(self):
+        code = cli.main(["board", "frame", "--allow-board-code", "--coil-wiring", "--vmax", "0.05", "--rf",
+                         "--decimation", "8", "--track", "--repeat", "4", "--out", str(self.out)])
+        self.assertEqual(code, 0)
+        folder, status = self.status()
+        self.assertEqual((status["status"], status["decimation"]), ("COMPLETE", 8))
+        self.assertEqual(status["band_hz"], [625000.0, 5625000.0])
+        self.assertTrue(status["radiates"])
+        self.assertEqual(nems.load_run(folder).decimation, 8)
+
+    def test_cli_refuses_a_radiating_band_without_rf_and_rf_at_256(self):
+        for extra in (["--decimation", "8"], ["--decimation", "32"], ["--rf", "--decimation", "256"],
+                      ["--rf", "--decimation", "16"]):
+            with self.subTest(extra):
+                code = cli.main(["board", "frame", "--allow-board-code", "--coil-wiring", "--vmax", "0.05",
+                                 "--track", *extra, "--out", str(self.out)])
+                self.assertEqual(code, 2)
+                _, status = self.status()
+                self.assertFalse(status["device_access_attempted"])
         self.assertEqual(self.sessions, [])

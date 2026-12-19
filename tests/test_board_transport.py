@@ -82,6 +82,28 @@ class EvaluateCaptureTests(unittest.TestCase):
         self.assertEqual(result["dropped_samples"], 0)
         self.assertEqual(result["evidence"]["post_samples"], F)
 
+    def test_samples_the_dma_never_wrote_are_not_judged(self):
+        """Board A sometimes writes one count short; the stale ring value after it is not a signal."""
+        t = chirp()
+        noise = np.random.default_rng(3).standard_normal(F - G)
+        tail = np.concatenate([record(t), np.round(-40 + 2 * noise).astype(np.int16)])
+        stale = tail.copy()
+        stale[-1] = 900  # left over in the ring from an earlier capture
+        short = good_meta(written_after_trigger=[2 * F - 1, 2 * F - 1], post_samples=F)
+        result = bt.evaluate_capture(short, (stale, stale), (t, t), amplitude_v=0.05)
+        self.assertTrue(result["finite_burst_complete"])
+        self.assertEqual(result["dropped_samples"], 2)
+        # The final sample is not judged even when the count is full: measured on Board A at dec 32 and 8
+        # (3 of 40 frames, written counts 32768-32770, last IN2 sample -848..915 codes in a quiet window).
+        written = good_meta(written_after_trigger=[2 * F, 2 * F], post_samples=F)
+        self.assertTrue(bt.evaluate_capture(written, (stale, stale), (t, t), amplitude_v=0.05)["finite_burst_complete"])
+        earlier = tail.copy()
+        earlier[-3] = 900  # an outlier before the final sample, inside the written window, still counts
+        self.assertFalse(bt.evaluate_capture(written, (earlier, earlier), (t, t), amplitude_v=0.05)["finite_burst_complete"])
+        late = tail.copy()
+        late[-200:] = np.round(-40 + 300 * np.sin(np.arange(200))).astype(np.int16)  # real signal after the burst
+        self.assertFalse(bt.evaluate_capture(short, (late, late), (t, t), amplitude_v=0.05)["finite_burst_complete"])
+
     def test_good_record_earns_every_attestation_from_the_data(self):
         result = self.evaluate()
         for key in ("frame_origin_verified", "common_adc_dac_trigger", "board_timeout_armed",

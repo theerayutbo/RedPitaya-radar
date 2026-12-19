@@ -100,7 +100,7 @@ class CoilSessionTests(unittest.TestCase):
     def test_an_unknown_decimation_is_refused_before_the_lock(self):
         fake, status = self.fake(), {}
         transport = self.transport(fake)
-        for plan in ([], [8], [256] * 101):
+        for plan in ([], [16], [256] * 101):
             with self.subTest(plan=len(plan)), self.assertRaises(ValueError):
                 cs.coil_frames(transport, TEMPLATE, plan, "test owner", status, [])
         self.assertEqual(self.sessions, [])

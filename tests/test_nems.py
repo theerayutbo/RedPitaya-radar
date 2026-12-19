@@ -95,3 +95,21 @@ class NearFieldTests(unittest.TestCase):
                 path.write_text(json.dumps(status))
                 with self.assertRaises(ValueError):
                     nems.load_run(folder)
+
+
+class MiddleBandNemsTests(unittest.TestCase):
+    def test_middle_band_decimations_are_analysed(self):
+        for decimation in (32, 8):
+            with self.subTest(decimation=decimation):
+                before, test, after = nems.demo(decimation)
+                f, h, _ = nems.transfer(before)
+                self.assertGreater(f.min(), 5e6 / decimation - 1)
+                self.assertLess(f.max(), 45e6 / decimation + 1)
+                summary, _ = nems.analyse(before, test, after)
+                self.assertEqual(summary["decimation"], decimation)
+
+    def test_other_decimations_are_refused(self):
+        before, _, _ = nems.demo(256)
+        for decimation in (2, 16, 64):
+            with self.subTest(decimation=decimation), self.assertRaises(ValueError):
+                nems.transfer(nems.Capture(decimation, before.amplitude, before.template, before.rx, before.ref))

@@ -43,7 +43,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.3"
+AGENT_VERSION = "2026-12-19.4"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -60,6 +60,9 @@ DRY_WAIT_S = 0.1
 POLL_S = 0.002
 STABLE_POLLS = 3
 SAMPLE_RATE_HZ = 125e6 / DECIMATION
+# The same chirp table at four rates: 19.5-175.8 kHz (256), 0.156-1.406 MHz (32), 0.625-5.625 MHz (8)
+# and 5-45 MHz (1). Every rate below 256 radiates and needs the owner's RF approval (allow_rf).
+DECIMATIONS = (DECIMATION, 32, 8, 1)
 
 EXIT_OK, EXIT_REFUSED, EXIT_TIMEOUT, EXIT_ERROR = 0, 2, 3, 4
 EXIT_STOP_UNCONFIRMED, EXIT_INTERRUPTED = 5, 6
@@ -311,9 +314,9 @@ def validate(job: dict[str, Any], arrays: dict[str, Any], mode: str) -> tuple:
             or any(type(n) is not int or n not in (1, 2) for n in outputs)):
         raise Refused(f"outputs {outputs!r} must list distinct channel numbers 1 and/or 2")
     decimation = job.get("decimation", DECIMATION)
-    if type(decimation) is not int or decimation not in (DECIMATION, 1):
-        # 256 plays the time-stretched chirp (19.5-175.8 kHz); 1 plays the same samples at 5-45 MHz (radiates)
-        raise Refused(f"decimation {decimation!r} must be {DECIMATION} or 1")
+    if type(decimation) is not int or decimation not in DECIMATIONS:
+        # 256 plays the time-stretched chirp (19.5-175.8 kHz); 32, 8 and 1 play it faster and radiate
+        raise Refused(f"decimation {decimation!r} must be one of {DECIMATIONS}")
     waves = []
     for name in ("out1", "out2"):
         if name not in arrays:
@@ -854,7 +857,7 @@ def _body(job, arrays, env, meta, out, state) -> int:
             raise Refused("explicit finite track approval, frame count and period required")
         wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame")
         if (outputs != (1,) or np.any(wave2) or 2 * amplitude > job["approved_vmax"] or post != FRAME
-                or (decimation == 1 and job.get("allow_rf") is not True)):
+                or (decimation != DECIMATION and job.get("allow_rf") is not True)):
             raise Refused("track requires OUT1 only, half approved peak, the full post window, "
                           "and RF approval at decimation 1")
         meta["decimation"] = decimation

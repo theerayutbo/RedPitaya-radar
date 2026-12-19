@@ -13,7 +13,7 @@ import numpy as np
 from . import board_transport as bt
 
 MAX_FRAMES = 100
-DECIMATIONS = (1, bt.DECIMATION)
+DECIMATIONS = bt.ba.DECIMATIONS
 
 
 def coil_frames(transport: bt.RedPitayaTransport, template: np.ndarray, decimations: Sequence[int],

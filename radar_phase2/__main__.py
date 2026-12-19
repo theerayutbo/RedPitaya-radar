@@ -36,6 +36,9 @@ def parser():
             sub.add_argument("--repeat", type=int, default=1, help="frame: number of frames in one session (1..50)")
             sub.add_argument("--rf", action="store_true",
                              help="frame: play the real 5-45 MHz chirp (decimation 1); it radiates, owner approval only")
+            sub.add_argument("--decimation", type=int,
+                             help="frame: play the chirp at 19.5-175.8 kHz (256), 0.156-1.406 MHz (32), "
+                                  "0.625-5.625 MHz (8) or 5-45 MHz (1); below 256 it radiates and needs --rf")
             sub.add_argument("--track", action="store_true",
                              help="frame: loop the frames on the board in one SSH job (--repeat up to 240)")
             sub.add_argument("--period", type=float,
@@ -148,7 +151,13 @@ def board_frame(args, status, out) -> dict:
         raise RuntimeError("a frame into the PRISM coil needs --coil-wiring, the owner's statement of the wiring")
     if args.vmax is None or not 0 < args.vmax <= MAX_OUTPUT_PEAK_V:
         raise RuntimeError(f"a frame needs --vmax in (0, {MAX_OUTPUT_PEAK_V}] V, the owner's approval")
-    decimation = 1 if args.rf else ba.DECIMATION
+    chosen = getattr(args, "decimation", None)
+    decimation = chosen if chosen is not None else (1 if args.rf else ba.DECIMATION)
+    if decimation not in ba.DECIMATIONS:
+        raise RuntimeError(f"--decimation must be one of {ba.DECIMATIONS}, got {decimation}")
+    if (decimation != ba.DECIMATION) != bool(args.rf):
+        raise RuntimeError("--rf is the owner's approval to radiate: required for decimation 32, 8 and 1, "
+                           "refused at 256")
     track = getattr(args, "track", False)
     period = getattr(args, "period", None)
     if track:
@@ -167,7 +176,8 @@ def board_frame(args, status, out) -> dict:
     transport = bt.RedPitayaTransport(runner, wiring_confirmed=True, allow_board_code=True,
                                       approved_vmax=args.vmax, board=bt.board_identity(config))
     scale = ba.DECIMATION / decimation
-    status.update(approved_vmax=args.vmax, repeat=args.repeat, decimation=decimation, radiates=bool(args.rf),
+    status.update(approved_vmax=args.vmax, repeat=args.repeat, decimation=decimation,
+                  radiates=decimation != ba.DECIMATION,
                   band_hz=[19531.25 * scale, 175781.25 * scale],
                   wiring="PRISM coil, round C/D: OUT1 -> Y -> TX coil and IN2, IN1 = RX Donut, OUT2 open, no pad")
     results: list[dict] = []

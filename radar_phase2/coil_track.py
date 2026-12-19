@@ -19,13 +19,14 @@ from . import board_agent as ba
 from . import board_transport as bt
 
 RECORD = ba.RECORD
+DECIMATIONS = ba.DECIMATIONS
 MARGIN_S = 25.0  # agent start, ownership checks and generator setup before the first frame
 FRAME_DEADLINE_S = 5.0
 
 
 def check_plan(decimation: int, count: int, period_s: float) -> None:
-    if type(decimation) is not int or decimation not in (1, ba.DECIMATION):
-        raise ValueError(f"decimation must be {ba.DECIMATION} or 1, got {decimation!r}")
+    if type(decimation) is not int or decimation not in DECIMATIONS:
+        raise ValueError(f"decimation must be one of {DECIMATIONS}, got {decimation!r}")
     if type(count) is not int or not 1 <= count <= ba.TRACK_MAX:
         raise ValueError(f"track 1..{ba.TRACK_MAX} frames, got {count!r}")
     if (type(period_s) not in (int, float) or not ba.TRACK_MIN_PERIOD_S <= period_s <= ba.TRACK_MAX_PERIOD_S
@@ -40,7 +41,8 @@ def request(board: dict[str, str], template: np.ndarray, count: int, vmax: float
     if not 0 < vmax <= ba.MAX_PEAK_V:
         raise ValueError("Invalid output approval")
     wave = np.asarray(template, dtype=np.float32)
-    job = dict(board=board, mode="track", allow_track=True, allow_rf=decimation == 1, label=bt.COIL_LABEL,
+    job = dict(board=board, mode="track", allow_track=True, allow_rf=decimation != ba.DECIMATION,
+               label=bt.COIL_LABEL,
                outputs=[1], decimation=decimation, wiring_confirmed=True, frames=count, period_s=period_s,
                approved_vmax=vmax, amplitude_v=vmax / 2, timeout_s=ba.MAX_TIMEOUT_S,
                deadline_s=FRAME_DEADLINE_S, post_samples=ba.FRAME)
