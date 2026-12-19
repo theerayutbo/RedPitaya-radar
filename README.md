@@ -1,5 +1,15 @@
 # PRISM-R · Red Pitaya
 
+## Phase 3E · RF hand gap calibration · EN / TH
+
+[Calibration guide / วิธีสอบเทียบระยะ](docs/RF-DISTANCE.md) · Use resonance shift and amplitude drop at 1, 2, 3, 5 and 10 cm. เปิดเดโมออฟไลน์แล้วเลือกปุ่ม 4 สีส้มเพื่อดูตัวอย่างทดสอบนอกชุดสอบเทียบ
+
+```sh
+python3 -m tools.prism_scope --distance-demo --lang th
+```
+
+The RF viewer accepts saved five-point profiles in live and replay modes. No board is used in the demo. ระยะจริงต้องเก็บจุดอ้างอิงให้ครบ ยังไม่ได้ยืนยันความแม่นยำกับมือจริง
+
 ## Phase 3D · RF resonance tracking · EN / TH
 
 [RF guide / คู่มือ RF](docs/RESONANCE.md) · Compare the 15–30 MHz peak with the air baseline and monitor attenuation around 22–25.5 MHz. ทดลองดูกราฟและตรวจการเปลี่ยนแปลงที่อาจเกิดจากมือด้วยสตรีมจำลอง กด Enter ใน Terminal

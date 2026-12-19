@@ -15,7 +15,7 @@ Run one command at a time. For the paced demo press Enter in the terminal. Neith
 
 ## English
 
-Select `--rf` to switch the existing scope to the experimental RF tracker. The default remains the low band. The demo synthesises a resonator, detuning, gain drift and noise. At frame 33 compare the green response with the blue air trace. Check the peak shift and amber-band drop together. A similar signature can come from metal, nearby people, cable movement or changing loading. The RF view does not offer distance or object identification.
+Select `--rf` to switch the existing scope to the experimental RF tracker. The default remains the low band. The demo synthesises a resonator, detuning, gain drift and noise. At frame 33 compare the green response with the blue air trace. Check the peak shift and amber-band drop together. A similar signature can come from metal, nearby people, cable movement or changing loading. For experimental hand gap estimates see [Phase 3E](RF-DISTANCE.md). The detector cannot identify objects.
 
 ### Live design
 
@@ -51,7 +51,7 @@ The background freezes on candidates, holds, poor quality or large drift. After 
 
 ตรวจยอดในย่าน 15–30 MHz ใช้ coherence เป็นน้ำหนักร่วมกับความคลาดเคลื่อนที่เทียบกับระดับสัญญาณเดิม จึงยังใช้ bin ที่ตอบสนองลดลงมากได้เมื่อความคลาดเคลื่อนต่ำ ระหว่างมีเหตุการณ์หรือคุณภาพต่ำระบบพักการปรับฐาน กรณีหลังถอนมือค่าคลาดเล็กน้อย ระบบค่อย ๆ ปรับกลับเมื่อสัญญาณนิ่ง การเลื่อนมากยังต้องตั้งฐานใหม่
 
-ให้ยืนตำแหน่งเดิม ทำรอบว่างเพื่อวัดการแจ้งผิด แล้วทำรอบยื่นมือ ค้าง ถอนมือ เปรียบเทียบหลายครั้งโดยไม่ขยับสายหรือแตะวงจร เกณฑ์ตั้งต้นอิงแนวโน้มจากผลวัดเก่าสองรอบที่ 1 ซม. ต้องทดสอบอิสระก่อนสรุปความแม่นยำ วัตถุอื่นอาจให้ลักษณะคล้ายกัน จึงไม่ยืนยันชนิดวัตถุหรือประมาณระยะในโหมด RF
+ให้ยืนตำแหน่งเดิม ทำรอบว่างเพื่อวัดการแจ้งผิด แล้วทำรอบยื่นมือ ค้าง ถอนมือ เปรียบเทียบหลายครั้งโดยไม่ขยับสายหรือแตะวงจร เกณฑ์ตั้งต้นอิงแนวโน้มจากผลวัดเก่าสองรอบที่ 1 ซม. ต้องทดสอบอิสระก่อนสรุปความแม่นยำ วัตถุอื่นอาจให้ลักษณะคล้ายกัน จึงไม่ยืนยันชนิดวัตถุ ดูการประมาณระยะด้วยโปรไฟล์ใน [Phase 3E](RF-DISTANCE.md)
 
 ## Replay / ใช้ข้อมูลที่บันทึกไว้
 

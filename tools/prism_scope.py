@@ -1,4 +1,4 @@
-"""Phase 3D EN/TH coil scope. The default is an offline simulation."""
+"""Phase 3E EN/TH coil scope. The default is an offline simulation."""
 import argparse
 import json
 import re
@@ -42,12 +42,32 @@ def document():
 
 def html(model):
     s = json.dumps(model, separators=(",", ":"), allow_nan=False).replace("<", "\\u003c")
-    return TEMPLATE.read_text(encoding="utf-8").replace("/*PRISM_DATA*/null", s)
+    template = TEMPLATE.read_text(encoding="utf-8")
+    gap = TEMPLATE.with_name("rf_gap.js").read_text(encoding="utf-8")
+    return template.replace("/*RF_GAP*/", gap).replace("/*PRISM_DATA*/null", s)
 
 
 def rf_document(warmup=rf.WARMUP):
     return dict(document(), rf=True, fs=rf.FS, dt=rf.PERIOD, warmup=warmup,
                 mhz=rf.F.tolist())
+
+
+def distance_demo():
+    """Illustrative plateaus, not a physical relationship between hand and gap."""
+    model = rf_document()
+    tracker = rf.Tracker()
+    schedule = [0.]*(rf.WARMUP + 3)
+    anchors = []
+    for cm, coupling in [(1, 1.), (2, .78), (3, .59), (5, .38), (10, .26)]:
+        schedule.extend([coupling]*10)
+        anchors.append([cm, len(schedule)-1])
+    # Independent, unlabelled-in-the-fit segment for a check between 3 and 5 cm.
+    schedule.extend([.485]*15)
+    model.update(demoAnchors=anchors, checkFrame=len(schedule)-1)
+    schedule.extend([0.]*8)
+    for i, pair in enumerate(rf.demo(len(schedule), coupling=schedule, noise=2., drift=.025)):
+        model["frames"].append(tracker.step(pair, i, i*rf.PERIOD))
+    return model
 
 
 def check_count(count, radio):
@@ -228,6 +248,7 @@ def main():
     p.add_argument("--lang", choices=("en", "th"), help="Initial GUI language (otherwise browser preference)")
     g.add_argument("--replay", type=Path)
     g.add_argument("--demo", action="store_true")
+    g.add_argument("--distance-demo", action="store_true", help="Offline RF calibration exercise with five simulated gaps")
     g.add_argument("--rf-runs", nargs=3, type=Path, metavar=("AIR", "TEST", "RETURN"),
                    help="Replay three Phase 3A RF runs, with a frame-index axis")
     p.add_argument("--rf", action="store_true", help="RF tracker. With --live transmits 5–45 MHz on OUT1")
@@ -250,7 +271,12 @@ def main():
         stream(args, folder)
     else:
         path = folder/"scope.html"
-        model = rf_runs(args.rf_runs) if args.rf_runs else offline(args.replay, args.frames, args.rf)
+        if args.distance_demo:
+            model = distance_demo()
+        elif args.rf_runs:
+            model = rf_runs(args.rf_runs)
+        else:
+            model = offline(args.replay, args.frames, args.rf)
         path.write_text(html(dict(model, language=args.lang)), encoding="utf-8")
         print(path)
         if not args.no_open:

@@ -165,6 +165,32 @@ body.radio .lf,body:not(.radio) .rf{display:none!important}
 .rfHelp h2{color:#e8f1f6;margin-bottom:7px}
 .rfHelp p+p{margin-top:9px}
 @media(max-width:760px){.radio .stats b{font-size:14px}.radio .rfHelp{display:none}}
+.rfGap{padding:16px 18px}
+.rfGap .row{flex-wrap:wrap;gap:5px}
+.rfGap strong{font:600 34px ui-monospace,monospace;letter-spacing:-1px;color:var(--teal)}
+.rfGap .help{min-height:40px;margin-top:6px}
+.rfGap .distance{margin:7px 0 10px}
+.rfGap .marks,#rfJump div{display:flex;gap:5px}
+.marks span,#rfJump button{flex:1;text-align:center;border-radius:6px;border:1px solid var(--line);padding:5px 0;font:13px ui-monospace,monospace;color:var(--muted)}
+.marks .recorded{color:var(--teal);background:#102f33;border-color:#23524f}
+.marks .matched{background:var(--teal);color:#062321}
+#rfTrend{height:83px;margin-top:8px}
+#rfCal{width:100%;margin-top:10px}
+#rfJump{border-top:1px solid var(--line);margin-top:12px;padding-top:9px}
+#rfJump div{margin-top:6px}
+#rfJump button{color:var(--blue);border-color:#314764}
+#rfJump #jump4{color:var(--gold);border-color:#715337}
+#rfDialog{max-width:560px}
+#rfDialog td{font-size:12px}
+#rfDialog td button{padding:2px 8px}
+#rfDialog select{padding:6px 10px}
+#rfMsg{margin:9px 0}
+@media(max-width:760px){
+ .rfGap{padding:10px 12px}.rfGap strong{font-size:24px}
+ .rfGap .distance{margin:3px 0 5px}.rfGap .help{min-height:0}
+ #rfCal{display:none}#rfDialog{padding:13px}#rfDialog td{font-size:11px}
+ #rfJump button{min-height:33px}
+}
 </style></head>
 <body>
 <header><nav class="wrap"><div class="brand"><svg width="33" height="32" viewBox="0 0 36 32" fill="none" stroke="#63e5cd" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17h6L13 4l6 24 5-17 4 6h6"/></svg>PRISM–R <span data-th="สัญญาณขดลวด">COIL SCOPE</span></div><div class="flex"><span id="connect"></span><span class="chip" id="source"></span><div class="locale" role="group" aria-label="Language" data-aria-th="ภาษา">
@@ -172,7 +198,7 @@ body.radio .lf,body:not(.radio) .rf{display:none!important}
 <button id="th" lang="th" aria-label="ภาษาไทย">TH</button>
 </div><button class="plain" id="info" aria-label="Reading the scope" data-aria-th="วิธีอ่านค่า" style="font-size:17px">ⓘ</button></div></nav></header>
 <main class="wrap">
-<div class="row toolbar"><div><h1 class="rf" data-th="ติดตามเรโซแนนซ์ RF">RF resonance tracking</h1><h1 class="lf" data-th="ติดตามสัญญาณสนามใกล้">Near-field monitor</h1><small>STEMlab 125-14 &nbsp; / &nbsp; PRISM coil pair &nbsp; / &nbsp; <span class="lf">488.281 kSa/s</span><span class="rf">125 MSa/s · 5–45 MHz</span></small></div><div class="tools"><button id="export">↓ &nbsp; CSV</button><button class="lf" id="cal" data-th="◎  สอบเทียบ">◎  Calibrate</button><button class="primary" id="play">Ⅱ &nbsp; Pause</button></div></div>
+<div class="row toolbar"><div><h1 class="rf" data-th="ติดตามเรโซแนนซ์ RF">RF resonance tracking</h1><h1 class="lf" data-th="ติดตามสัญญาณสนามใกล้">Near-field monitor</h1><small>STEMlab 125-14 &nbsp; / &nbsp; PRISM coil pair &nbsp; / &nbsp; <span class="lf">488.281 kSa/s</span><span class="rf">125 MSa/s · 5–45 MHz</span></small></div><div class="tools"><button id="export">↓ &nbsp; CSV</button><button class="rf" id="rfCalTop" data-th="◎ สอบเทียบ">◎ Calibrate</button><button class="lf" id="cal" data-th="◎  สอบเทียบ">◎  Calibrate</button><button class="primary" id="play">Ⅱ &nbsp; Pause</button></div></div>
 <div id="liveNote" hidden style="padding:10px 14px;margin:0 0 15px;border:1px solid #826747;border-radius:9px;color:#ffbc71;font-size:14px"></div>
 <div class="layout">
 <section class="column">
@@ -220,15 +246,43 @@ body.radio .lf,body:not(.radio) .rf{display:none!important}
 </div>
 <div class="stats lf"><div><small data-th="คะแนนเคลื่อนไหว">Motion score</small><b class="teal" id="motion"></b></div><div><small data-th="คะแนนเปลี่ยนค้าง">Offset score</small><b style="color:var(--gold)" id="offset"></b></div><div><small data-th="เฟสที่เปลี่ยน">Phase change</small><b id="phase"></b></div><div><small data-th="ขนาดที่เปลี่ยน">Δ magnitude</small><b id="mag"></b></div></div>
 </div>
+<div class="panel rf rfGap">
+<div class="row"><h2 data-th="ระยะฝ่ามือโดยประมาณ">Estimated hand gap</h2><span class="cap" id="rfCount"></span></div>
+<div class="distance"><strong id="rfDistance">—</strong><span class="muted">cm</span></div>
+<div class="marks"><span id="mark1">1</span><span id="mark2">2</span><span id="mark3">3</span><span id="mark5">5</span><span id="mark10">10</span></div>
+<canvas id="rfTrend" hidden role="img" aria-label="Estimated gap history (cm)" data-aria-th="ประวัติระยะโดยประมาณ (ซม.)"></canvas>
+<p class="help" id="rfReason"></p>
+<button id="rfCal" data-th="สอบเทียบระยะ RF  →">RF distance calibration  →</button>
+<div id="rfJump" hidden>
+<small data-th="เดโม · เลือกระยะ หรือทดสอบที่ 4 ซม.">Demo · Jump to a gap or check at 4 cm</small>
+<div><button id="jump1">1</button><button id="jump2">2</button><button id="jump3">3</button><button id="jump5">5</button><button id="jump10">10</button><button id="jump4">4</button></div>
+</div>
+</div>
 <div class="panel rf rfHelp"><h2 data-th="เกณฑ์ทดลอง">Experimental criteria</h2>
 <p data-th="ยอดเลื่อนลงอย่างน้อย 1 MHz พร้อมกับ |H| ในย่านสีส้มลดลงอย่างน้อย 35% สองเฟรมติดกัน">Peak falls by at least 1 MHz and |H| in the amber band drops by at least 35% for two consecutive frames.</p>
 <p data-th="ปรับค่าฐานช้า ๆ ขณะนิ่งเท่านั้น หากค่าเลื่อนค้างให้เว้นขดลวดให้ว่างแล้วเริ่มรอบใหม่">Baseline follows small quiet changes only. For persistent drift, clear the coil and start a fresh run.</p>
-<p data-th="วัตถุอื่นหรือสายขยับก็ให้ผลคล้ายกัน ระบบนี้ไม่วัดระยะ">Other objects or cable movement may give a similar response. No distance estimate.</p></div>
+<p data-th="วัตถุอื่นหรือสายขยับก็ให้ผลคล้ายกัน ระยะขึ้นกับมือและท่าที่ใช้สอบเทียบ">Other objects or cable movement may give a similar response. Gap estimates depend on the calibrated hand and pose.</p></div>
 <div class="panel range lf"><div class="row"><h2 data-th="ระยะโดยประมาณ">Estimated gap</h2><span id="fit" class="cap"></span></div><div class="distance"><strong id="dist">—</strong><span class="muted">cm</span></div><p class="help" id="reason"></p><div id="dots" class="mono" style="margin-top:10px;color:#a4bcca"></div><button id="cal2" data-th="สอบเทียบระยะ  →">Distance calibration  →</button></div>
 </aside>
 </div>
-<div class="row bottom"><span id="footSource"></span><span class="rf">Phase 3D · RF · AXI DMA</span><span class="lf" data-th="Phase 3C  /  DMA จาก Phase 3B  ·  ตรวจสนามใกล้ ไม่วัดเวลาบินของคลื่น">Phase 3C  /  Phase 3B DMA  ·  Near-field sensing, no time-of-flight ranging</span></div>
+<div class="row bottom"><span id="footSource"></span><span class="rf">Phase 3E · RF · AXI DMA</span><span class="lf" data-th="Phase 3C  /  DMA จาก Phase 3B  ·  ตรวจสนามใกล้ ไม่วัดเวลาบินของคลื่น">Phase 3C  /  Phase 3B DMA  ·  Near-field sensing, no time-of-flight ranging</span></div>
 </main>
+<dialog id="rfDialog">
+<div class="row"><h2 data-th="สอบเทียบระยะฝ่ามือ">Hand gap calibration</h2>
+<button class="plain close" aria-label="Close" data-aria-th="ปิด" onclick="this.closest('dialog').close()">×</button></div>
+<p data-th="วัดจากระนาบขดลวดถึงฝ่ามือ ใช้มือเดิม ขนานกับขดลวดตรงกลาง เลือกเฟรมหลังค้างนิ่งอย่างน้อย 5 เฟรม">Measure from the coil plane to the same palm. Keep it centred and parallel. Select a frame after at least five steady readings.</p>
+<div class="readout" id="rfReading"></div>
+<div class="row">
+<label><span data-th="ระยะจริง">Known gap</span>
+<select id="rfSelect"><option>1</option><option>2</option><option>3</option><option>5</option><option>10</option></select> cm</label>
+<button class="primary" id="rfAdd" data-th="บันทึก / แทนที่จุด">Save / replace point</button>
+</div>
+<p class="msg" id="rfMsg" role="status"></p>
+<table><thead><tr><th>cm</th><th data-th="เลื่อน (MHz)">Shift (MHz)</th><th data-th="ลดลง (%)">Drop (%)</th><th></th></tr></thead><tbody id="rfTable"></tbody></table>
+<p class="hint" id="rfFit"></p>
+<div class="row"><button id="rfClear" data-th="ล้างจุด">Clear</button><button id="rfSave" data-th="↓ บันทึกโปรไฟล์">↓ Save profile</button><button id="rfLoad" data-th="↑ โหลดโปรไฟล์">↑ Load profile</button><input hidden type="file" accept=".json" id="rfFile"></div>
+<p class="hint" data-th="ตัวเลขเทียบกับค่าฐานเริ่มต้นของรอบ ± แสดงการกระจายที่ใช้ตรวจจุดซ้อนกัน กราฟหลักใช้ค่าฐานที่ปรับตามเวลา">Values use initial air for this run. ± shows the spread used to check separation. The main traces use the adaptive baseline.</p>
+</dialog>
 <dialog id="dialog"><div class="row"><h2 data-th="สอบเทียบระยะ">Distance calibration</h2><button class="plain close" aria-label="Close" data-aria-th="ปิด" onclick="this.closest('dialog').close()">×</button></div><p data-th="วางวัตถุชิ้นเดิมตรงกลางในท่าเดิม วัดจากระนาบขดลวด เก็บอย่างน้อย 3 ระยะที่สัญญาณนิ่งและแยกกันได้">Keep the same target centred in the same orientation. Measure from the coil plane at three or more known gaps with a distinct, stable response.</p>
 <div class="readout" id="reading"></div><div class="row"><label><span data-th="ระยะ">Gap</span> <input type="number" id="gap" value="2" min=".1" max="200" step=".1"> cm</label><button class="primary" id="add" data-th="บันทึกจุดอ้างอิง">Add reference</button></div>
 <div id="prompts" class="msg"></div><table><thead><tr><th data-th="ระยะ (ซม.)">Gap (cm)</th><th data-th="การตอบสนอง">Response</th><th data-th="การกระจาย">Spread</th><th></th></tr></thead><tbody id="points"></tbody></table>
@@ -244,12 +298,13 @@ const D=/*PRISM_DATA*/null;
 const radio=!!D.rf;
 if(radio)document.body.classList.add("radio");
 const $=id=>document.getElementById(id),F=D.frames,sim=D.source.includes("SIMULATION"),live=!!D.streaming;
-let i=sim&&!live?Math.round(F.length*.56):0, playing=true,mode="time",tick=performance.now(),cursor=null,offline=false;
+let i=D.checkFrame??(sim&&!live?Math.round(F.length*.56):0), playing=D.checkFrame===undefined,mode="time",tick=performance.now(),cursor=null,offline=false;
 const green="#5fe3c6",blue="#76acff",gold="#ffbc71",muted="#91a9bc",line="#223443";
 const demoPoints=()=>[[1,.148,.001],[2,.110,.001],[5,.058,.001],[10,.016,.001]];
 let points=sim?demoPoints():[],preset=sim;
 const text=(id,t)=>$(id).textContent=t, norm=(x,n)=>Number(x).toFixed(n);
 const total=()=>D.count||F.length;
+/*RF_GAP*/
 // The wire format, detector labels and exported numbers stay language-independent.
 let lang="en";
 const T=(en,th)=>lang==="th"?th:en;
@@ -400,6 +455,14 @@ function rfDraw(r){
  "HOLD":[T("Checking return","กำลังตรวจการคืนค่า"),T("Baseline frozen","พักการปรับค่าฐาน"),blue]
  };
  let [title,note,tint]=info[r.state];
+ // A distant response may match a calibrated profile below the binary
+ // detector threshold. Keep the original detector state and CSV label.
+ if((r.state==="DRIFT"||r.state==="QUIET") && rfCalibration.result(i).cm!==undefined){
+   title=T("Gap profile match","สัญญาณตรงกับโปรไฟล์");
+   note=T("Below the hand detection threshold. Drift can look similar.",
+     "ยังไม่ถึงเกณฑ์ตรวจมือ ค่าฐานที่เลื่อนอาจให้ผลคล้ายกัน");
+   tint=gold;
+ }
  text("heading",title);text("note",note);text("flag","● RF · "+r.state);
  $("heading").style.color=$("flag").style.color=tint;
  for(const k of ["peak","shift","drop","coherence"])text(k,r[k]===null?"—":norm(r[k],k==="drop"?1:2));
@@ -455,6 +518,7 @@ function runStatus(){
    "Complete":T("Complete","จบรอบ")}[D.status]||T("Stopped","หยุดแล้ว");
 }
 function draw(){
+ if(radio)rfCalibration.refresh();
  let r=F[i],end=D.status==="Complete";
  if(live){
    let stopped=D.status.startsWith("Stopped");
@@ -495,7 +559,11 @@ function save(name,s,type){let a=document.createElement("a");a.href=URL.createOb
 $("export").onclick=()=>{
  if(radio){
    const keys=["i","t","stage","state","peak","base_peak","shift","drop","coherence"];
-   save("prism-rf.csv",["source,frame_index,trigger_s,stage,state,peak_mhz,baseline_mhz,shift_mhz,drop_percent,band_coherence",...F.map(f=>[D.source,...keys.map(x=>f[x])].join(","))].join("\n"),"text/csv");
+   const lines=F.map((f,end)=>{
+     const v=f.gap_features, est=rfCalibration.result(end);
+     return [D.source,...keys.map(x=>f[x]),v?.shift,v?.drop,est.cm?.toFixed(2),est.reason].join(",");
+   });
+   save("prism-rf.csv",["source,frame_index,trigger_s,stage,state,peak_mhz,baseline_mhz,shift_mhz,drop_percent,band_coherence,air_shift_mhz,air_drop_percent,estimated_cm,estimate_status",...lines].join("\n"),"text/csv");
    return;
  }
  let k=["i","t","state","motion","offset","phase","mag","level"];save("prism-trace.csv",["source,frame_index,sample_s,state,motion,offset,phase_deg,delta_mag,response",...F.map(f=>[D.source,...k.map(x=>f[x])].join(","))].join("\n"),"text/csv")};
@@ -545,5 +613,6 @@ async function poll(){
  draw()
  }catch{offline=true;draw()}finally{clearTimeout(timeout)}
  setTimeout(poll,offline?500:30)}
+const rfCalibration=radio?installRFGap():null;
 initLanguage();if(live)poll();requestAnimationFrame(play)
 </script></body></html>

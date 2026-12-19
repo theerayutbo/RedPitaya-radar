@@ -16,14 +16,16 @@ F = BINS[(BINS >= 15) & (BINS <= 30)]
 BAND = (F >= 22) & (F <= 25.5)
 
 
-def demo(count, *, hand=True, noise=4., drift=.25):
+def demo(count, *, hand=True, noise=4., drift=.25, coupling=None):
     """Synthetic resonator with independent RX noise. No measured traces."""
     rng = np.random.default_rng(31415)
     drive = np.fft.rfft(dma.TEMPLATE[:N])
     for i, u in enumerate(np.linspace(0, 1, count)):
         near = np.interp(u, [0, .40, .48, .70, .78, 1], [0, 0, 1, 1, 0, 0]) if hand else 0.
+        if coupling is not None:
+            near = coupling[i]
         peak = 24.5 - 2.8*near + drift*u
-        h = .35*(1 - .52*near)*(1 - .12*u) / (1 + 1j*(BINS - peak)/1.3)
+        h = .35*(1 - .52*near)*(1 - (.12 if coupling is None else .015)*u) / (1 + 1j*(BINS - peak)/1.3)
         x = drive * rng.uniform(250, 320) * np.exp(-2j*np.pi*BINS*rng.integers(20, 45)/125)
         data = np.tile(np.fft.irfft(np.stack((x*h, x))), (1, nems.M))
         data[0] += rng.normal(0, noise + 10*near, nems.FRAME)
@@ -68,6 +70,7 @@ class Tracker:
         self.warmup = warmup
         self.air = deque(maxlen=warmup)
         self.base = None
+        self.air_reference = None
         self.locked = False
         self.active = False
         self.enter = self.leave = self.misses = 0
@@ -109,18 +112,42 @@ class Tracker:
             if len(self.air) == self.warmup:
                 peaks, curves = zip(*self.air)
                 base = np.median(curves, axis=0)
-                levels = np.median(np.array(curves)[:, BAND]/base[BAND], axis=1)
+                # Require positive support for the fixed air reference. Avoid
+                # treating zero-filled gaps in smoothed spectra as real bins.
+                usable = BAND & (base > 0)
+                if usable.sum() < .7*BAND.sum():
+                    return reject()
+                levels = np.median(np.array(curves)[:, usable]/base[usable], axis=1)
                 if (peak(base) is None or np.ptp(peaks) > .8 or np.ptp(levels) > .25):
                     row["state"] = "DRIFT"
                     return reject()
                 self.base = base
+                # Preserve each run's original air reference. The adaptive
+                # detector can otherwise learn away a weak, stationary hand.
+                self.air_reference = base.copy()
+                self.air_peak = peak(base)
+                self.air_band = float(np.median(base[usable]))
+                # Approx. three robust standard deviations, in MHz and
+                # percentage points, with floors for quiet or quantised data.
+                self.floor_mhz = max(.05, 4.45*float(np.median(abs(peaks - np.median(peaks)))))
+                self.floor_pct = max(2., 4.45*100*float(np.median(abs(levels - np.median(levels)))))
             return row
 
         f0 = peak(baseline)
         shift = freq - f0
-        band = BAND & ok
+        band = BAND & ok & (baseline > 0)
+        if band.sum() < .7*BAND.sum():
+            return reject()
         drop = 100*(1 - np.median(curve[band]/baseline[band]))
         row.update(shift=shift, drop=float(drop), base_peak=f0)
+        # Reference the same subset of reliable bins in numerator and denominator.
+        fixed = BAND & ok & (self.air_reference > 0)
+        if fixed.sum() >= .7*BAND.sum():
+            row["gap_features"] = dict(
+                shift=freq - self.air_peak,
+                drop=float(100*(1 - np.median(curve[fixed]/self.air_reference[fixed]))),
+                air=self.air_peak, band=self.air_band,
+                floorMHz=self.floor_mhz, floorPct=self.floor_pct)
         candidate = shift <= -1.0 and drop >= 35
         # Allow modest residual detuning after withdrawal only once a
         # candidate was confirmed. A large one-axis change is ambiguous.
