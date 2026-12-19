@@ -1,8 +1,12 @@
 # PRISM-R · Red Pitaya
 
+## Phase 3B · Live near-field motion
+
+[คู่มือ Phase 3B และกราฟตัวอย่าง](docs/NEMS-LIVE.md) · รันเดโมด้วย `python3 -m tools.nems_live --demo` แสดงสถานะใน Terminal และบันทึกข้อมูลสำหรับ replay โหมดบอร์ดใช้ AXI DMA สองช่องกับสาย PRISM เดิม เป็นรอบจำกัดเวลาที่อัตราตามนาฬิกา 29.8 เฟรม/วินาที ผ่านการทดสอบจำลอง ยังไม่ได้ทดสอบ Phase 3B บนบอร์ดจริง
+
 ## Phase 3A · Near-field sensing
 
-[คู่มือและกราฟตัวอย่าง](docs/NEMS.md) · ทดลองด้วย `python3 -m tools.nems --demo` หรือวิเคราะห์ไฟล์ขดลวด PRISM สามช่วงด้วย `--runs AIR_BEFORE TEST AIR_AFTER` ใช้ IN1 เป็น RX และ IN2 เป็น reference ทำงานออฟไลน์ทั้งหมด ยังไม่มีการยืนยันผลกับมือจริงหรือการติดตามแบบ real-time
+[คู่มือและกราฟตัวอย่าง](docs/NEMS.md) · ทดลองด้วย `python3 -m tools.nems --demo` หรือวิเคราะห์ไฟล์ขดลวด PRISM สามช่วงด้วย `--runs AIR_BEFORE TEST AIR_AFTER` ใช้ IN1 เป็น RX และ IN2 เป็น reference ทำงานออฟไลน์ทั้งหมด ยังไม่มีการยืนยันผลกับมือจริง
 
 ## Phase 2 · Radar simulation and board tests
 

@@ -1,4 +1,4 @@
-"""PRISM-R board agent: one finite, AWG-triggered, two-channel loopback frame on Board A.
+"""PRISM-R board agent: finite AWG-triggered loopback or PRISM coil stream on Board A.
 
 This file runs ON the Red Pitaya.  The Mac sends it over ssh stdin and the board runs
 it from memory, so nothing is written to the board's disk.  It uses only the
@@ -15,7 +15,7 @@ AXI acquisition at decimation 256 armed on the AWG trigger, read back -> outputs
 guarded record around the trigger pointer.  ``finally``: both outputs off and read
 back, generator reset, read back again, acquisition stopped, API released.
 
-The FPGA itself ends the burst after one table period (33.55 ms) and holds the last
+A frame ends after one table period (33.55 ms), a stream after at most 210. The FPGA holds the last
 value 0, so a dead host or LAN cannot keep the outputs transmitting.  The deadline
 (SIGALRM) interrupts a stuck Python call; a stuck C call needs the ``timeout -s
 KILL`` wrapper the Mac puts around this program, and a hung Linux needs the
@@ -23,7 +23,7 @@ board's hardware watchdog (RuntimeWatchdogUSec=30s on Board A, read 2026-12-18).
 
 Modes: ``check`` (no rp call at all, only names), ``off`` (outputs off + read back),
 ``dry`` (configure and read back, outputs stay off, no trigger) and ``frame``.
-Not yet run on a real board: every call below is unverified on OS 3.00-57.
+stream uses one finite multi-period OUT1 burst. Hardware validation pending.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ import json
 import os
 import re
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -41,7 +42,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-18.1"
+AGENT_VERSION = "2026-12-19.1"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -127,6 +128,7 @@ class AgentEnv:
         sleep: Callable[[float], None] = time.sleep,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
+        self.stream_sink: Callable | None = None
         self.load_rp = load_rp
         self.sys_root = sys_root
         self.run_cmd = run_cmd or _run_cmd
@@ -371,7 +373,7 @@ def setup_generator(rp: Any, waves: tuple[np.ndarray, np.ndarray], amplitude: fl
 
 
 def generator_readback(rp: Any, amplitude: float,
-                       table_rate: float = TABLE_RATE_HZ) -> tuple[dict[str, Any], list[str]]:
+                       table_rate: float = TABLE_RATE_HZ, count: int = 1) -> tuple[dict[str, Any], list[str]]:
     readback: dict[str, Any] = {}
     problems: list[str] = []
     for label, ch in (("ch1", rp.RP_CH_1), ("ch2", rp.RP_CH_2)):
@@ -402,7 +404,7 @@ def generator_readback(rp: Any, amplitude: float,
             (not rb["enabled"], "output enabled before the trigger"),
             (rb["waveform"] == int(rp.RP_WAVEFORM_ARBITRARY), f"waveform {rb['waveform']}"),
             (rb["mode"] == int(rp.RP_GEN_MODE_BURST), f"mode {rb['mode']}"),
-            (rb["burst_count"] == 1, f"burst count {rb['burst_count']}"),
+            (rb["burst_count"] == (count if label == "ch1" else 1), f"burst count {rb['burst_count']}"),
             (rb["repetitions"] == 1, f"repetitions {rb['repetitions']}"),
             (abs(rb["init_v"]) <= 1e-6, f"init value {rb['init_v']}"),
             (abs(rb["last_v"]) <= 1e-6, f"last value {rb['last_v']}"),
@@ -589,9 +591,97 @@ def run_job(job: dict[str, Any], arrays: dict[str, Any], env: AgentEnv) -> tuple
     return code, meta, out
 
 
+# The full acquisition fits inside each AXI ring. Only the read index wraps.
+# An independent hardware period count limits OUT1 even if SSH disappears.
+STREAM_MAX = 210
+STREAM_HEADER = struct.Struct("<4sId")
+
+
+def send_dma_frame(index, elapsed, pair):
+    out = sys.stdout.buffer
+    out.write(STREAM_HEADER.pack(b"DMA1", index, elapsed))
+    out.write(pair.astype("<i2", copy=False).tobytes())
+    out.flush()
+
+
+def read_codes(rp, ch, pos, ring, count):
+    data = np.empty(count, dtype=np.int16)
+    first = min(count, ring - pos)
+    ok(rp.rp_AcqAxiGetDataRawNP(ch, pos, data[:first]), "DMA read")
+    if first < count:
+        ok(rp.rp_AcqAxiGetDataRawNP(ch, 0, data[first:]), "DMA wrap")
+    return data
+
+
+def stream_frames(rp, env, meta, ring, count):
+    channels = (rp.RP_CH_1, rp.RP_CH_2)
+    expected = count * FRAME + GUARD
+    if not hasattr(rp, "rp_AcqAxiGetBufferFillState"):
+        raise Refused("stream needs AXI fill-state readback")
+    if any(get(rp, "rp_AcqAxiGetBufferFillState", ch) for ch in channels):
+        raise Refused("DMA completed before trigger")
+    if any(get(rp, "rp_GenOutIsEnabled", ch) for ch in channels):
+        raise Refused("output enabled during setup")
+    meta.update(outputs_requested=[1], outputs_ever_enabled=True, streamed=0)
+    ok(rp.rp_GenOutEnable(channels[0]), "OUT1 enable")
+    if not get(rp, "rp_GenOutIsEnabled", channels[0]) or get(rp, "rp_GenOutIsEnabled", channels[1]):
+        raise Refused("unexpected output state")
+    trigger = meta["capabilities"]["both_trigger"]
+    start = env.monotonic()
+    ok(getattr(rp, trigger)(), trigger)
+    env.sleep(0.005)
+
+    def origin():
+        return tuple(int(get(rp, "rp_AcqAxiGetWritePointerAtTrig", ch)) for ch in channels)
+
+    trig = origin()
+    if trig[0] != trig[1] or not 0 <= trig[0] < ring:
+        raise RuntimeError("DMA channel origins differ or are outside buffer")
+    meta["trigger_pointer"] = list(trig)
+    last = (0, 0)
+    while True:
+        elapsed = env.monotonic() - start
+        if elapsed > count / TABLE_RATE_HZ + 0.65:
+            raise TimeoutError("DMA completion timeout")
+        if origin() != trig:
+            raise RuntimeError("DMA origin moved")
+        done = frame_complete(rp, [])
+        now = pointers(rp)
+        n = tuple((p - trig[0]) % ring for p in now)
+        if any(not 0 <= p < ring for p in now) or any(a < b or a > expected + 16 for a, b in zip(n, last)):
+            raise RuntimeError("DMA pointer discontinuity")
+        last = n
+        # Board A reports up to one missing count at the tail of a completed
+        # burst. Only trim the guard, never the raw frame or its index.
+        if done and min(n) < expected - 1:
+            raise RuntimeError("short DMA capture")
+        # Leave a guard behind both write pointers, including the final frame.
+        if min(n) >= (meta["streamed"] + 1) * FRAME + GUARD - 1:
+            index = meta["streamed"]
+            pos = (trig[0] + index * FRAME) % ring
+            pair = np.stack([read_codes(rp, ch, pos, ring, FRAME) for ch in channels])
+            if np.any(np.abs(pair.astype(np.int32)) >= 8100):
+                raise RuntimeError("clipped stream")
+            if np.std(pair[1]) < 3:
+                raise RuntimeError("reference too weak")
+            env.stream_sink(index, env.monotonic() - start, pair)
+            meta["streamed"] += 1
+        elif done:
+            break
+        else:
+            env.sleep(POLL_S)
+    if meta["streamed"] != count:
+        raise RuntimeError("DMA frame count mismatch")
+    post = read_codes(rp, channels[1], (trig[0] + count * FRAME) % ring, ring, GUARD - 1)
+    if np.std(post[32:]) > max(3., 0.1 * np.std(pair[1])):
+        raise RuntimeError("reference did not return to quiet after burst")
+    meta.update(filled=True, written_after_trigger=list(last), capture_s=elapsed)
+    return EXIT_OK
+
+
 def _body(job, arrays, env, meta, out, state) -> int:
     mode = job.get("mode")
-    if mode not in ("check", "off", "dry", "frame"):
+    if mode not in ("check", "off", "dry", "frame", "stream"):
         raise Refused(f"unknown mode {mode!r}")
     want = job.get("board")
     if (not isinstance(want, dict) or set(want) != {"host", "mac"}
@@ -612,6 +702,18 @@ def _body(job, arrays, env, meta, out, state) -> int:
     post = GUARD
     outputs: tuple[int, ...] = (1, 2)
     decimation = DECIMATION
+    count = 1
+    if mode == "stream":
+        count = job.get("frames")
+        if (job.get("allow_stream") is not True or env.stream_sink is None
+                or type(count) is not int or not 1 <= count <= STREAM_MAX):
+            raise Refused("explicit finite stream approval and frame count required")
+        wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame")
+        if (decimation != DECIMATION or outputs != (1,) or np.any(wave2)
+                or 2 * amplitude > job["approved_vmax"] or post != GUARD):
+            raise Refused("stream requires low band, OUT1 only, half approved peak and standard guard")
+        meta["decimation"] = decimation
+        post += (count - 1) * FRAME
     if mode in ("dry", "frame"):
         wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, mode)
         meta["decimation"] = decimation
@@ -637,7 +739,9 @@ def _body(job, arrays, env, meta, out, state) -> int:
         return EXIT_OK
 
     meta["load_mode_set"] = setup_generator(rp, (wave1, wave2), amplitude, table_rate)
-    meta["readback"], problems = generator_readback(rp, amplitude, table_rate)
+    if mode == "stream":
+        ok(rp.rp_GenBurstCount(rp.RP_CH_1, count), "set finite stream count")
+    meta["readback"], problems = generator_readback(rp, amplitude, table_rate, count)
     meta["readback_ok"] = not problems
     if problems:
         raise Refused("generator readback: " + "; ".join(problems))
@@ -647,10 +751,18 @@ def _body(job, arrays, env, meta, out, state) -> int:
     if mode == "frame" and meta["worst_case_dac_peak_v"] > float(job["approved_vmax"]) + 1e-12:
         raise Refused(f"the generator load mode cannot be read back, so the DAC level could be twice "
                       f"the requested {amplitude} V, above the approval {job['approved_vmax']} V")
+    if mode == "stream":
+        # Even an unintended burst on configuration must finish with outputs
+        # disabled. Re-arm the short deadline separately for data collection.
+        env.sleep(count / table_rate)
+        if not env.arm_deadline(float(deadline)):
+            raise Refused("could not arm DMA deadline")
     env.sleep(GEN_SETTLE_S)
     ring = setup_acquisition(rp, env, meta, post, decimation)
     channels = (rp.RP_CH_1, rp.RP_CH_2)
 
+    if mode == "stream":
+        return stream_frames(rp, env, meta, ring, count)
     if mode == "dry":
         before = pointers(rp)
         env.sleep(DRY_WAIT_S)
@@ -733,6 +845,7 @@ def entry(payload: bytes) -> int:
         sys_root=os.environ.get("PRISM_R_SYS_ROOT", "/"),
         lock_dir=os.environ.get("PRISM_R_LOCK_DIR", "/run"),
     )
+    env.stream_sink = send_dma_frame
     code, data = execute(payload, env)
     try:
         sys.stdout.buffer.write(data)
