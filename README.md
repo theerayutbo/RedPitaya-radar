@@ -18,7 +18,7 @@ The RF viewer accepts saved five-point profiles in live and replay modes. No boa
 python3 -m tools.prism_scope --rf --stream-demo --lang th
 ```
 
-The demo does not transmit. Real RF requires a separate live command and terminal confirmation. เป้าหมาย 8 เฟรมต่อวินาที ยังไม่ได้ยืนยันกับบอร์ดจริง
+The demo does not transmit. Real RF requires a separate live command and terminal confirmation. On Board A the RF path measured so far is `--board-frames --band rf` (one frame per 5.6 s, 2026-12-19); `--rf --live` (`rf_track`) has not run on a board yet. เป้าหมาย 8 เฟรมต่อวินาที ยังไม่ได้ยืนยันกับบอร์ดจริง
 
 ## Phase 3C · PRISM–R Coil Scope · EN / TH
 
@@ -28,7 +28,7 @@ The demo does not transmit. Real RF requires a separate live command and termina
 python3 -m tools.prism_scope --stream-demo --lang th
 ```
 
-The existing low-band DMA stream supports bounded runs. Gap calibration is experimental. [ผลทดลองเดิม](docs/NEMS.md) ยังแยกมือที่ 1 ซม. ในย่านต่ำไม่ได้ชัดเจน โหมดนี้ไม่เปิด RF
+On Board A the viewer runs frame by frame through the `board frame` session (`--board-frames --band low|rf`, 5.6 s per frame measured on Board A, low band or RF). The DMA stream (about 30 frames/s, low band) has not run on a board yet. บนบอร์ด A ใช้ทางวัดทีละเฟรมเป็นหลัก ส่วน DMA ยังไม่เคยรันบนบอร์ด Gap calibration is experimental. [ผลทดลองเดิม](docs/NEMS.md) ยังแยกมือที่ 1 ซม. ในย่านต่ำไม่ได้ชัดเจน โหมดนี้ไม่เปิด RF
 
 ## Phase 3B · Live near-field motion
 

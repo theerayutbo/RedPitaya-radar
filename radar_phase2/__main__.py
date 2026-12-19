@@ -13,6 +13,7 @@ import numpy as np
 
 from . import board_agent as ba
 from . import board_transport as bt
+from .coil_session import coil_frames
 from .core import GRID, Scene, analyze, simulate, synthesize
 from .hardware import CAPTURE_TIMEOUT_S, MAX_OUTPUT_PEAK_V, MockTransport, preflight, run_hil
 from .output import folder, json_text, replay, save
@@ -156,23 +157,7 @@ def board_frame(args, status, out) -> dict:
                   wiring="PRISM coil, round C/D: OUT1 -> Y -> TX coil and IN2, IN1 = RX Donut, OUT2 open, no pad")
     results: list[dict] = []
     try:
-        with bt.board_session(bt.CHECK_COMMAND, bt.MAC_LOCK, owner_text(args)):
-            status["device_access_attempted"] = True
-            try:
-                report = transport.verify_capabilities()
-                status["capability_check"] = {k: report.get(k) for k in ("ok", "status", "error", "capabilities")}
-                if not report["ok"]:
-                    raise RuntimeError(f"Board A capability check failed: {report.get('error')}")
-                for _ in range(args.repeat):
-                    results.append(transport.capture_coil_frame(template, decimation=decimation))
-                    if transport.outputs_enabled:
-                        raise RuntimeError("STOP_UNCONFIRMED: an output was not confirmed off after a frame")
-            finally:
-                try:
-                    transport.outputs_off()
-                finally:
-                    status["board_log"] = transport.log
-                    status["outputs_off_confirmed"] = not transport.outputs_enabled
+        coil_frames(transport, template, [decimation] * args.repeat, owner_text(args), status, results)
     finally:
         if results:
             save_coil_frames(out, template, results, status)

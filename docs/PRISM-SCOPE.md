@@ -53,7 +53,43 @@ Use at least three distinct gaps. Each frame uses the proxy `hypot(Δ magnitude,
 
 ใช้จุดอ้างอิงอย่างน้อย 3 ระยะที่สัญญาณแยกได้จริง ระบบรวมการเปลี่ยนแปลงขนาดและเฟสตามสูตรด้านบน คำนวณมัธยฐาน 10 เฟรมที่พิสัยต่ำกว่า 12% ของมัธยฐาน ใช้ครึ่งพิสัยเป็นค่าการกระจาย ประมาณเชิงเส้นเฉพาะในช่วงที่การตอบสนองลดลงตามระยะและช่วงการกระจายไม่ทับกัน เครื่องหมาย — คือยังประมาณไม่ได้ ตรวจซ้ำกับระยะที่ไม่ได้ใช้สอบเทียบก่อนนำไปใช้ วิธีนี้ไม่วัดเวลาบินของคลื่น
 
-## Board A / ใช้งานบอร์ดจริง
+## Board A, frame by frame / บอร์ดจริงแบบทีละเฟรม (main path)
+
+This mode feeds the same viewer from the `board frame` session that has run on Board A since 2026-12-18: lock, MAC check, capability check, one finite OUT1 burst per frame and outputs confirmed off after every frame. The viewer receives a frame only after that confirmation. One frame took 5.6 s on Board A (measured, 20 frames), mostly SSH and agent start. Choose one band per run. The first `--air-frames` (default 3) set the baseline, so keep the coil clear for them.
+
+ใช้ทางวัด `board frame` เดิมที่ใช้กับบอร์ด A มาตั้งแต่ 2026-12-18 ทางนี้มี lock ตรวจ MAC ตรวจความพร้อมของบอร์ด ส่ง OUT1 เป็น burst จำกัดเฟรมละครั้ง และยืนยันว่าเอาต์พุตปิดหลังทุกเฟรม หน้าเว็บได้เฟรมหลังการยืนยันนี้เท่านั้น วัดได้ 1 เฟรมทุก 5.6 วินาที (20 เฟรม เวลาส่วนใหญ่เป็น SSH และการเริ่ม agent) วัดรอบละหนึ่งย่าน เฟรมแรก `--air-frames` เฟรม (ค่าเริ่มต้น 3) ใช้เป็นค่าพื้น ต้องเว้นเหนือขดลวดให้ว่าง
+
+```sh
+# RF 5–45 MHz radiates: use only with the owner's approval / แพร่คลื่น ใช้เมื่อเจ้าของอนุญาต
+python3 -m tools.prism_scope --board-frames --band rf --frames 20 --lang th \
+    --allow-board-code --coil-wiring --vmax 0.05
+python3 -m tools.prism_scope --board-frames --band low --frames 20 --lang th \
+    --allow-board-code --coil-wiring --vmax 0.05
+
+# Replay recorded runs of one band in time order / เปิดผลที่บันทึกไว้ย้อนหลัง
+python3 -m tools.prism_scope --replay-frames runs/AIR_BEFORE runs/HAND runs/AIR_AFTER --lang th
+```
+
+- **Readings / ค่าที่แสดง:**
+  - |H| over a fixed range without the coherence mask: 19–40 kHz (low) or 22–25.5 MHz (RF). ใช้ |H| ในช่วงความถี่คงที่ ไม่ผ่านเกณฑ์ coherence
+  - The RF resonance peak in 15–30 MHz. ความถี่ resonance ในช่วง 15–30 MHz
+  - IN1 RMS in the TX-off window relative to the baseline (pickup by a body nearby, not our TX). สัญญาณที่ IN1 รับตอน TX ปิดเทียบค่าพื้น เป็นคลื่นรอบห้องที่ตัวคนรับมา ไม่ได้มาจากการส่งของเรา
+- **States / สถานะ:**
+  - OFFSET means |H| differs from the baseline by at least 5 times its spread (at least 2% per unit, so 10%). OFFSET คือต่างจากค่าพื้นอย่างน้อย 5 เท่าของค่าแกว่ง ค่าแกว่งไม่ต่ำกว่า 2% จึงเท่ากับเปลี่ยนอย่างน้อย 10%
+  - MOVING means a step of the same size since the previous frame. MOVING คือเปลี่ยนขนาดเท่ากันนั้นจากเฟรมก่อนหน้า
+  - Thresholds were set from the bench rounds of 2026-12-18/19 and are experimental. เกณฑ์ตั้งจากรอบวัดวันที่ 2026-12-18/19 เป็นค่าทดลอง
+- **Replayed bench data (computed from measured records) / ผลเมื่อเปิดข้อมูลวัดจริงย้อนหลัง (คำนวณจากข้อมูลที่วัด):**
+  - The control round had no OFFSET or MOVING in either band. รอบควบคุมไม่ขึ้น OFFSET หรือ MOVING ทั้งสองย่าน
+  - Both 1 cm hand rounds in RF gave MOVING, then OFFSET (|H| −74% to −82%), then MOVING on removal. รอบวางมือ 1 ซม. ทั้งสองครั้งในย่าน RF ขึ้น MOVING ตามด้วย OFFSET (|H| −74 ถึง −82%) แล้ว MOVING ตอนเอามือออก
+  - The second round stayed OFFSET afterwards (baseline −21%). รอบที่ 2 ค้าง OFFSET หลังเอามือออก (ค่าพื้นเลื่อน −21%)
+  - The low band stayed QUIET. ย่านต่ำเป็น QUIET ตลอด
+  - These are the rounds the thresholds came from, not an independent check. ข้อมูลชุดนี้คือชุดที่ใช้ตั้งเกณฑ์ ไม่ใช่การตรวจแยก
+- **Run name and note / ชื่อและหมายเหตุของรอบ:** the small ✎ button opens a window for a run name and note. While the viewer serves a run, Save writes `note.json` beside the run and updates its `scope.html`; it works even after the run has ended, until Enter closes the viewer. `--name` and `--note` set them from the command line, written once the run starts. Replays show them read-only. The note is the only thing the page can write, and it never reaches the board. ปุ่ม ✎ เปิดหน้าต่างใส่ชื่อรอบและหมายเหตุ ระหว่างที่หน้าดูข้อมูลเปิดอยู่ กดบันทึกแล้วจะได้ `note.json` คู่กับผลรอบ และ `scope.html` ของรอบนั้นจะอัปเดตตาม แก้ได้แม้จบรอบแล้ว จนกว่าจะกด Enter ปิดหน้า ใส่จากคำสั่งด้วย `--name` และ `--note` ก็ได้ เมื่อเปิดย้อนหลังจะอ่านได้อย่างเดียว ไม่เกี่ยวกับการส่งสัญญาณ
+- **Saved files / ไฟล์ที่บันทึก:** `runs/scope-*/` holds `coil_frame.npz` and `status.json` in the `board frame` format, so `tools/nems.py` reads them. It also holds `metrics.csv`, `scope.html` and the host time of every frame (`frame_times_s`). Replays of older runs without these times show nominal times. รูปแบบไฟล์เหมือน `board frame` ผลรอบเก่าที่ไม่มีเวลาต่อเฟรมจะแสดงเวลาโดยประมาณ
+
+The DMA mode below (Phase 3B) streams about 30 frames per second but has not run on a board yet. Use the frame mode until a bench test decides whether it is needed. โหมด DMA ด้านล่างได้ราว 30 เฟรมต่อวินาที แต่ยังไม่เคยรันบนบอร์ด ใช้โหมดทีละเฟรมไปก่อน จนกว่าผลทดสอบบนบอร์ดจะบอกว่าต้องใช้ DMA หรือไม่
+
+## Board A, DMA stream / ใช้งานบอร์ดจริงแบบ DMA (not yet run on a board)
 
 **This command can activate OUT1.** Follow [Phase 3B](NEMS-LIVE.md) for Board A setup, approval and preflight. Confirm input ranges, loading and existing wiring. OUT1 → Y → TX and IN2, IN1 ← Donut, OUT2 disconnected. Stop other board users first. Only the host terminal accepts `START` for one finite burst. The 0.05 V example is an approval ceiling, not a measurement.
 
@@ -73,6 +109,7 @@ Successful streams save `stream.npz` and `scope.html` under `runs/scope-*/`. Boa
 
 ```sh
 python3 -m unittest tests.test_prism_scope tests.test_nems_live -v
+python3 -m unittest tests.test_scope_frames tests.test_coil_metrics tests.test_coil_session -v
 node tests/scope_ui.cjs
 ```
 
