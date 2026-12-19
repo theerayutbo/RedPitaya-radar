@@ -1,5 +1,15 @@
 # PRISM-R · Red Pitaya
 
+## Phase 3C · PRISM–R Coil Scope · EN / TH
+
+[GUI guide / คู่มือใช้งาน](docs/PRISM-SCOPE.md) · View the TX command, IN2 reference, IN1 response and Phase 3B detection history. Switch languages in the viewer. เริ่มสตรีมจำลองโดยไม่ใช้บอร์ดด้วยคำสั่งด้านล่าง แล้วกด Enter ใน Terminal
+
+```sh
+python3 -m tools.prism_scope --stream-demo --lang th
+```
+
+The existing low-band DMA stream supports bounded runs. Gap calibration is experimental. [ผลทดลองเดิม](docs/NEMS.md) ยังแยกมือที่ 1 ซม. ในย่านต่ำไม่ได้ชัดเจน โหมดนี้ไม่เปิด RF
+
 ## Phase 3B · Live near-field motion
 
 [คู่มือ Phase 3B และกราฟตัวอย่าง](docs/NEMS-LIVE.md) · รันเดโมด้วย `python3 -m tools.nems_live --demo` แสดงสถานะใน Terminal และบันทึกข้อมูลสำหรับ replay โหมดบอร์ดใช้ AXI DMA สองช่องกับสาย PRISM เดิม เป็นรอบจำกัดเวลาที่อัตราตามนาฬิกา 29.8 เฟรม/วินาที ผ่านการทดสอบจำลอง ยังไม่ได้ทดสอบ Phase 3B บนบอร์ดจริง

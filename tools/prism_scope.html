@@ -1,0 +1,413 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PRISM–R / Coil scope</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;--teal:#5fe3c6;--blue:#76acff;--gold:#ffbc71;--muted:#99aec0;--line:#263847;--bg:#101e29;color:#e8f1f6;background:#08121b;font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+button,input,select{font:inherit;color:inherit}
+button,select,input[type=number]{border:1px solid #344857;border-radius:7px;background:#192a37;padding:8px 13px;cursor:pointer}
+button:hover{background:#263c4c}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--teal)}
+.mono,.readout,td,b.num{font:13px ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.muted,small{color:var(--muted)}
+small{font-size:12px}
+header{background:#0b1721;border-bottom:1px solid var(--line)}
+.wrap{max-width:1420px;margin:auto;padding:0 3.4%}
+.row,nav,.brand,.flex,.tools{display:flex;align-items:center;gap:12px}
+.row,nav{justify-content:space-between}
+nav{height:68px}
+.brand{font-size:20px;font-weight:700;letter-spacing:1.5px}
+.brand span{font-size:12px;color:var(--muted);font-weight:500;letter-spacing:2px;border-left:1px solid #405365;padding-left:15px}
+.chip{font:600 11px ui-monospace,monospace;color:var(--gold);letter-spacing:1px;border:1px solid #644930;background:#2b241e;padding:6px 9px;border-radius:5px}
+.chip.board{color:var(--teal);background:#0e312e;border-color:#256051}
+.plain{background:none;border:none;padding:5px;color:#b2c6d5}
+.toolbar{margin:22px 0 18px;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}
+h1{font-size:24px;font-weight:620;letter-spacing:-.6px}
+h2{font-size:16px;letter-spacing:-.2px;font-weight:600}
+h3{font-size:15px}
+button.primary{background:var(--teal);color:#042b29;border-color:var(--teal);font-weight:650}
+button.primary:hover{background:#86f2d8}
+.tools{gap:8px}
+.tools button{min-height:39px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.column{display:grid;gap:16px;min-width:0}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.head{padding:15px 19px;border-bottom:1px solid var(--line)}
+.tabs{display:flex;background:#09151e;border-radius:8px;padding:3px}
+.tabs button{background:none;border:none;padding:5px 11px;color:#a6b8ca;font-size:12px}
+.tabs button.on{background:#243a49;color:#fff;box-shadow:0 1px 4px #0002}
+.params{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 19px;color:#aabccc;font-size:12px}
+.params .mono{color:#e6eff6}
+.scope{background:#0b1721;border-block:1px solid var(--line);margin:0 16px;border-radius:6px;position:relative}
+canvas{display:block;width:100%}
+#wave{height:316px}
+#timeline{height:124px;cursor:crosshair;touch-action:none}
+.foot{padding:12px 19px;gap:6px;flex-wrap:wrap}
+.foot select{font-size:12px;padding:5px 8px;max-width:100%}
+.playbar{display:flex;align-items:center;gap:15px;padding:11px 19px 14px;border-top:1px solid var(--line)}
+input[type=range]{min-width:0;flex:1;accent-color:var(--teal);height:6px;cursor:pointer}
+.legend{font-size:12px;color:#b1c2d0;display:flex;align-items:center;gap:12px}
+.key:before{display:inline-block;content:"";width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--k)}
+.status{padding:18px}
+.cap{letter-spacing:1.4px;color:var(--muted);font:600 11px ui-monospace,monospace}
+.status h2{font-size:24px;margin:4px 0 0;color:var(--teal);line-height:1.4}
+.pulse{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 11px currentColor;display:inline-block;margin-right:7px}
+.status p,.help{font-size:13px;color:#aac0ce}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:15px 10px;border-top:1px solid var(--line);padding-top:14px}
+.stats div{display:grid;gap:4px}
+.stats b{font:20px ui-monospace,monospace}
+.coil{display:block;width:100%;height:152px}
+.range{padding:17px 18px}
+.distance{display:flex;align-items:baseline;gap:9px;margin:9px 0 0}
+.distance strong{font:500 37px ui-monospace,monospace;letter-spacing:-1px}
+.range button{display:block;width:100%;margin-top:15px}
+.range p{min-height:41px;margin-top:5px}
+.bottom{padding:14px 1px 24px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.teal{color:var(--teal)}
+dialog{background:#11212d;padding:22px;max-width:515px;width:94%;color:inherit;border-radius:16px;border:1px solid #334c5d;max-height:90dvh}
+dialog::backdrop{background:#020910c9;backdrop-filter:blur(4px)}
+dialog p{color:#b6c8d4;font-size:14px;margin:12px 0}
+dialog .row{flex-wrap:wrap}
+dialog button{font-size:13px}
+dialog table{width:100%;border-collapse:collapse;margin:14px 0}
+td,th{padding:5px 3px;text-align:left;border-bottom:1px solid #324654}
+td:last-child{text-align:right}
+th{color:#abc1d2;font-weight:500;font-size:12px}
+.close{font-size:20px;line-height:1}
+.msg{color:var(--gold);font-size:13px}
+#gap{width:85px}
+.readout{padding:10px 12px;border:1px solid var(--line);background:#08151e;color:var(--teal);margin:10px 0;border-radius:7px}
+.hint{font-size:12px;color:#a4b9c9}
+#connect{font-size:12px;color:var(--muted)}
+#play{min-width:102px}
+button{white-space:nowrap}
+#prompts{margin-top:10px}
+.export{color:var(--teal)}
+[hidden]{display:none!important}
+@media(max-width:980px){.layout{grid-template-columns:minmax(0,1fr) 280px;gap:10px}
+.wrap{padding:0 2%}
+.column{gap:10px}
+.scope{margin:0 9px}
+.head,.foot,.params,.playbar{padding-left:12px;padding-right:12px}
+.range,.status{padding:14px}
+.head{flex-wrap:wrap}
+.coil{height:145px}
+.status h2{font-size:21px}}
+@media(max-width:760px){.layout{grid-template-columns:1fr}
+.wrap{padding:0 12px}
+.brand span,#connect,.long{display:none}
+nav{height:55px}
+.brand{font-size:17px;gap:6px}
+.brand svg{width:27px}
+.chip{font-size:10px;letter-spacing:.4px}
+.toolbar{margin:13px 0;gap:9px}
+h1{font-size:21px}
+.toolbar .tools{width:100%}
+.tools button{flex:1;min-height:35px;font-size:13px;padding:5px}
+.tabs button{padding:5px 8px}
+.status h2{font-size:20px}
+.scope{margin:0 8px}
+#wave{height:283px}
+.head{padding-top:11px;padding-bottom:11px;gap:6px}
+.head h2{font-size:15px}
+.params{font-size:11px;gap:3px}
+.params .mono,.mono{font-size:11px}
+.playbar{gap:8px}
+.side{grid-row:1;display:flex;flex-direction:column}
+.side .panel{width:100%}
+.side .range{display:none}
+.coil{display:none}
+.stats{border:0;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding-top:9px}
+.stats b{font-size:15px}
+.stats small{font-size:10px}
+.status p{font-size:12px}
+.status{padding:12px}
+.side .cap{font-size:10px}
+.status h2{font-size:19px}
+.status .cap:first-child{display:none}
+.status .cap:nth-child(2){margin-left:auto}
+.mob{display:block!important}
+.status .split{display:flex;align-items:center;justify-content:space-between}
+.status #compact{font:16px ui-monospace,monospace;color:var(--teal)}
+.flex{gap:7px}
+.legend{gap:7px;font-size:11px}
+.foot small{font-size:11px}
+#play{min-width:85px}}
+.locale{display:flex;gap:2px;background:#08121b;border-radius:8px;padding:3px}
+.locale button{font:600 12px Arial,sans-serif;background:transparent;color:var(--muted);border:0;padding:7px 10px}
+.locale button[aria-pressed=true]{background:#183e41;color:var(--teal)}
+:lang(th) .cap,:lang(th) .chip,:lang(th) .brand span{letter-spacing:0}
+:lang(th) .chip,:lang(th) .cap{font-family:inherit}
+nav,.flex,.split,.range .row,.legend{flex-wrap:wrap}
+nav.wrap{height:auto;min-height:68px;padding-block:6px}
+#source{white-space:nowrap}
+@media(max-width:760px){
+ nav.wrap{min-height:55px;gap:5px}
+.brand{font-size:15px}
+.locale button{padding:7px 8px}
+ .chip{padding:5px}
+.flex{gap:4px}
+#info{padding:3px}
+.stats b{font-size:14px}
+ .side{grid-column:1}
+.status .split{gap:4px}
+.mob{font-size:14px!important}
+}
+@media(max-width:420px){.brand svg{display:none}
+.brand{font-size:13px;letter-spacing:.5px}}
+</style></head>
+<body>
+<header><nav class="wrap"><div class="brand"><svg width="33" height="32" viewBox="0 0 36 32" fill="none" stroke="#63e5cd" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2 17h6L13 4l6 24 5-17 4 6h6"/></svg>PRISM–R <span data-th="สัญญาณขดลวด">COIL SCOPE</span></div><div class="flex"><span id="connect"></span><span class="chip" id="source"></span><div class="locale" role="group" aria-label="Language" data-aria-th="ภาษา">
+<button id="en" lang="en" aria-label="English">EN</button>
+<button id="th" lang="th" aria-label="ภาษาไทย">TH</button>
+</div><button class="plain" id="info" aria-label="Reading the scope" data-aria-th="วิธีอ่านค่า" style="font-size:17px">ⓘ</button></div></nav></header>
+<main class="wrap">
+<div class="row toolbar"><div><h1 data-th="ติดตามสัญญาณสนามใกล้">Near-field monitor</h1><small>STEMlab 125-14 &nbsp; / &nbsp; PRISM coil pair &nbsp; / &nbsp; 488.281 kSa/s</small></div><div class="tools"><button id="export">↓ &nbsp; CSV</button><button id="cal" data-th="◎  สอบเทียบ">◎  Calibrate</button><button class="primary" id="play">Ⅱ &nbsp; Pause</button></div></div>
+<div id="liveNote" hidden style="padding:10px 14px;margin:0 0 15px;border:1px solid #826747;border-radius:9px;color:#ffbc71;font-size:14px"></div>
+<div class="layout">
+<section class="column">
+<div class="panel"><div class="row head"><h2 data-th="สัญญาณส่งและรับ">Waveform monitor</h2><div class="tabs" id="mode"><button class="on" data-m="time" data-th="รูปคลื่น">Waveform</button><button data-m="fft" data-th="สเปกตรัม">Spectrum</button></div></div>
+<div class="params"><span><span data-th="รูปคลื่น">Waveform</span> &nbsp;<span class="mono" data-th="เชิร์ปเชิงเส้นขาขึ้น">Linear up-chirp</span></span><span><span data-th="ช่วงความถี่">Sweep</span> &nbsp;<span class="mono">19.53 → 175.78 kHz</span></span><span><span data-th="คาบ">Period</span> &nbsp;<span class="mono">1.049 ms</span></span></div>
+<div class="scope"><canvas id="wave" role="img" aria-label="OUT1 command, IN2 reference and IN1 receiver" data-aria-th="คำสั่งส่ง OUT1 สัญญาณอ้างอิง IN2 และสัญญาณรับ IN1"></canvas></div>
+<div class="row foot"><small id="scopeNote"></small><select aria-label="Window" data-aria-th="ช่วงเวลา" id="zoom"><option value="256">0–524 µs</option><option value="512" data-th="เต็มคาบ · 1,049 µs">Full chirp · 1,049 µs</option><option value="64">0–131 µs</option></select></div>
+</div>
+<div class="panel">
+<div class="row head"><h2 data-th="ประวัติการตรวจจับ">Detection history</h2><div class="legend"><span class="key" style="--k:var(--teal)" data-th="เคลื่อนไหว">Motion</span><span class="key" style="--k:var(--gold)" data-th="เปลี่ยนค้าง">Offset</span><span data-th="··· เกณฑ์ 5">··· Limit 5</span></div></div>
+<canvas id="timeline" role="img" aria-label="Motion and offset score history" data-aria-th="ประวัติคะแนนการเคลื่อนไหวและการเปลี่ยนค้าง"></canvas>
+<div class="playbar"><button class="plain" id="restart" aria-label="Start over" data-aria-th="กลับไปจุดเริ่มต้น">↺</button><span id="clock" class="mono"></span><input aria-label="Frame" data-aria-th="เฟรม" type="range" id="scrub" min="0" value="0"><span id="frame" class="mono muted"></span></div>
+</div>
+</section>
+<aside class="column side">
+<div class="panel status">
+<div class="row"><span class="cap" data-th="ผลตรวจจับ">DETECTION</span><span class="cap" id="flag"></span></div>
+<div class="split"><h2 id="heading"></h2><span class="mob" style="display:none" id="compact"></span></div><p id="note"></p>
+<svg viewBox="0 0 290 164" class="coil" role="img" aria-label="Signal response illustration, not target coordinates" data-aria-th="ภาพประกอบการตอบสนอง ตำแหน่งจุดไม่ระบุพิกัดวัตถุ">
+<defs><radialGradient id="gl"><stop stop-color="#45e9d4" stop-opacity=".24"/><stop offset="1" stop-color="#45e9d4" stop-opacity="0"/></radialGradient><pattern id="mesh" width="22" height="11" patternUnits="userSpaceOnUse"><path d="M0 0L22 11M22 0L0 11" stroke="#273c49" stroke-width=".65"/></pattern></defs>
+<path d="M0 104L145 36 290 104 145 164Z" fill="url(#mesh)"/><ellipse cx="145" cy="103" rx="132" ry="57" fill="url(#gl)" id="glow"/>
+<g fill="none" stroke="#317e82" stroke-width="1.5"><ellipse cx="145" cy="105" rx="80" ry="32"/><ellipse cx="145" cy="101" rx="80" ry="32" stroke="#58d9ca"/><ellipse cx="145" cy="101" rx="70" ry="27"/><ellipse cx="145" cy="101" rx="60" ry="23"/><ellipse cx="145" cy="101" rx="50" ry="19"/><ellipse cx="145" cy="101" rx="40" ry="15" stroke="#75aef7"/><ellipse cx="145" cy="101" rx="31" ry="11" stroke="#75aef7"/><path d="M88 125l-17 9H36m58-7-17 10H36"/></g>
+<g id="field" fill="none" stroke="#6be7d7"><ellipse cx="145" cy="83" rx="62" ry="24" opacity=".72" stroke-dasharray="4 4"/><ellipse cx="145" cy="66" rx="49" ry="19" opacity=".49"/><ellipse cx="145" cy="48" rx="36" ry="14" opacity=".38"/><path d="M145 101V30" stroke-dasharray="3 4"/><circle cx="145" cy="34" r="13" fill="#5af3dc" opacity=".1"/><circle cx="145" cy="34" r="5" fill="#73f4de"/></g>
+<text x="255" y="147" font-size="9" text-anchor="end" fill="#85a0b1" data-th="การตอบสนอง">SIGNAL RESPONSE</text></svg>
+<div class="stats"><div><small data-th="คะแนนเคลื่อนไหว">Motion score</small><b class="teal" id="motion"></b></div><div><small data-th="คะแนนเปลี่ยนค้าง">Offset score</small><b style="color:var(--gold)" id="offset"></b></div><div><small data-th="เฟสที่เปลี่ยน">Phase change</small><b id="phase"></b></div><div><small data-th="ขนาดที่เปลี่ยน">Δ magnitude</small><b id="mag"></b></div></div>
+</div>
+<div class="panel range"><div class="row"><h2 data-th="ระยะโดยประมาณ">Estimated gap</h2><span id="fit" class="cap"></span></div><div class="distance"><strong id="dist">—</strong><span class="muted">cm</span></div><p class="help" id="reason"></p><div id="dots" class="mono" style="margin-top:10px;color:#a4bcca"></div><button id="cal2" data-th="สอบเทียบระยะ  →">Distance calibration  →</button></div>
+</aside>
+</div>
+<div class="row bottom"><span id="footSource"></span><span data-th="Phase 3C  /  DMA จาก Phase 3B  ·  ตรวจสนามใกล้ ไม่วัดเวลาบินของคลื่น">Phase 3C  /  Phase 3B DMA  ·  Near-field sensing, no time-of-flight ranging</span></div>
+</main>
+<dialog id="dialog"><div class="row"><h2 data-th="สอบเทียบระยะ">Distance calibration</h2><button class="plain close" aria-label="Close" data-aria-th="ปิด" onclick="this.closest('dialog').close()">×</button></div><p data-th="วางวัตถุชิ้นเดิมตรงกลางในท่าเดิม วัดจากระนาบขดลวด เก็บอย่างน้อย 3 ระยะที่สัญญาณนิ่งและแยกกันได้">Keep the same target centred in the same orientation. Measure from the coil plane at three or more known gaps with a distinct, stable response.</p>
+<div class="readout" id="reading"></div><div class="row"><label><span data-th="ระยะ">Gap</span> <input type="number" id="gap" value="2" min=".1" max="200" step=".1"> cm</label><button class="primary" id="add" data-th="บันทึกจุดอ้างอิง">Add reference</button></div>
+<div id="prompts" class="msg"></div><table><thead><tr><th data-th="ระยะ (ซม.)">Gap (cm)</th><th data-th="การตอบสนอง">Response</th><th data-th="การกระจาย">Spread</th><th></th></tr></thead><tbody id="points"></tbody></table>
+<p class="hint" id="verify"></p><div class="row"><button id="reset" data-th="ล้างจุด">Clear points</button><button id="save" data-th="↓ บันทึกโปรไฟล์">↓ Save profile</button><button id="load" data-th="↑ โหลดโปรไฟล์">↑ Load profile</button><input hidden type="file" accept=".json" id="file"></div><p class="hint" data-th="การทดลองย่านต่ำยังแยกมือที่ 1 ซม. ไม่ได้ ทดสอบซ้ำด้วยระยะอื่นก่อนใช้จริง ค่าประมาณขึ้นอยู่กับวัตถุ ท่าทาง และการจัดวางสาย">Check another gap independently. Estimates depend on target, orientation and cable placement. The low band has not resolved a hand at 1 cm in bench tests.</p></dialog>
+<dialog id="guide"><div class="row"><h2 data-th="อ่านค่าอย่างไร">Reading the scope</h2><button class="plain close" aria-label="Close" data-aria-th="ปิด" onclick="this.closest('dialog').close()">×</button></div>
+<p><b style="color:#76acff" data-th="OUT1 · คำสั่งส่ง">OUT1 · TX command</b> <span data-th="รูปคลื่นคำสั่งแบบ normalized ก่อนผ่าน DAC">Normalised command before the DAC.</span></p><p><b class="teal" data-th="IN2 · สัญญาณอ้างอิง">IN2 · TX reference</b> <span data-th="แรงดันที่จุดแยก Y ก่อนเข้า TX coil หน่วย ADC counts">Voltage at the TX splitter in ADC counts.</span></p><p><b style="color:#ffbc71" data-th="IN1 · ขดลวดรับ">IN1 · RX coil</b> <span data-th="สัญญาณรวมที่ขดลวดรับ รวมการคัปปลิงตรงและสัญญาณรบกวน">Total response including direct coupling and noise.</span></p>
+<p data-th="แต่ละกราฟมีสเกลของตัวเอง กด Spectrum เพื่อดู FFT ที่ normalize ต่อช่อง กดที่กราฟประวัติเพื่อหยุดดูเฟรมที่สนใจ ช่วงพื้นเทาคือ AIR CAL">Each trace has its own scale. Spectrum shows an FFT relative to each channel peak. Click the history to freeze a frame. The shaded region marks the air baseline.</p>
+<p data-th="MOVING หมายถึงสัญญาณเปลี่ยนเร็ว OFFSET คือสัญญาณเปลี่ยนแล้วค้าง อาจเกิดจากมือ โลหะ หรือสายขยับ QUIET คือยังไม่พบความเปลี่ยนแปลงเด่นชัด">MOVING indicates rapid change. OFFSET indicates a sustained change. QUIET is close to baseline. A hand, metal or a moving cable can all affect the signal.</p>
+<p data-th="รูปขดลวดแสดงความแรงของการเปลี่ยนแปลง ตำแหน่งจุดในภาพไม่มีความหมายเชิงระยะ ปุ่มพักภาพ หยุดการดูเท่านั้น ควบคุมการส่งจาก Terminal บนเครื่องที่รันโปรแกรม">The coil graphic illustrates response strength only. Control transmission from the host terminal. Freezing or closing the viewer only affects the display.</p></dialog>
+<script>
+const D=/*PRISM_DATA*/null;
+const $=id=>document.getElementById(id),F=D.frames,sim=D.source.includes("SIMULATION"),live=!!D.streaming;
+let i=sim&&!live?Math.round(F.length*.56):0, playing=true,mode="time",tick=performance.now(),cursor=null,offline=false;
+const green="#5fe3c6",blue="#76acff",gold="#ffbc71",muted="#91a9bc",line="#223443";
+const demoPoints=()=>[[1,.148,.001],[2,.110,.001],[5,.058,.001],[10,.016,.001]];
+let points=sim?demoPoints():[],preset=sim;
+const text=(id,t)=>$(id).textContent=t, norm=(x,n)=>Number(x).toFixed(n);
+const total=()=>D.count||F.length;
+// The wire format, detector labels and exported numbers stay language-independent.
+let lang="en";
+const T=(en,th)=>lang==="th"?th:en;
+const savedText=new Map();
+function setLanguage(next,remember=true){
+ lang=next==="th"?"th":"en";
+ document.documentElement.lang=lang;
+ if(remember){try{localStorage.setItem("prism.scope.language",lang)}catch{}}
+ for(const code of ["en","th"])$(code).setAttribute("aria-pressed",String(lang===code));
+ for(const el of document.querySelectorAll("[data-th],[data-aria-th]")){
+   const aria=el.hasAttribute("data-aria-th");
+   if(!savedText.has(el))savedText.set(el,aria?el.getAttribute("aria-label"):el.textContent);
+   const value=T(savedText.get(el),aria?el.dataset.ariaTh:el.dataset.th);
+   if(aria)el.setAttribute("aria-label",value);
+   else el.textContent=value;
+ }
+ document.title=T("PRISM–R / Coil scope","PRISM–R / สัญญาณขดลวด");
+ const source=sim?T("SIMULATION","จำลอง"):T("BOARD DMA","บอร์ด DMA");
+ text("source",(D.source.startsWith("REPLAY")?T("REPLAY / ","ย้อนหลัง / "):"")+source);
+ if(!sim)$("source").classList.add("board");
+ text("footSource",sim?T("Simulated signals and example distances only","ข้อมูลและระยะจำลองเพื่อสาธิตเท่านั้น"):
+   T("IN1 / IN2 · Signal changes have multiple possible causes","IN1 / IN2 · การเปลี่ยนแปลงเกิดได้จากหลายสาเหตุ"));
+ draw();
+}
+function initLanguage(){
+ let preferred;
+ try{preferred=localStorage.getItem("prism.scope.language")}catch{}
+ $("th").onclick=()=>setLanguage("th");
+ $("en").onclick=()=>setLanguage("en");
+ setLanguage(D.language||preferred||(navigator.language.startsWith("th")?"th":"en"),false);
+}
+function ctx(id){
+ let cv=$(id),w=cv.clientWidth,h=cv.clientHeight,d=Math.min(2,devicePixelRatio||1);
+ if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+ let c=cv.getContext("2d");c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,w,h);
+ return [c,w,h];
+}
+function label(c,s,x,y,color=muted,align="left",size=11,bold=false){
+ c.fillStyle=color;c.textAlign=align;c.font=(bold?"600 ":"")+size+"px "+(bold?"Arial,sans-serif":"Menlo,Consolas,monospace");c.fillText(s,x,y)
+}
+function segment(c,x1,y1,x2,y2,col=line,dash=[]){
+ c.strokeStyle=col;c.lineWidth=1;c.setLineDash(dash);c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();c.setLineDash([])
+}
+function path(c,seq,x,y,col,th=1.4){
+ c.strokeStyle=col;c.lineWidth=th;c.beginPath();seq.forEach((v,j)=>{if(j===0)c.moveTo(x(j),y(v));else c.lineTo(x(j),y(v))});c.stroke()
+}
+const ftCache=new WeakMap();
+function fft(a){
+ if(ftCache.has(a))return ftCache.get(a);
+ const N=a.length,R=a.map((v,j)=>v*(.5-.5*Math.cos(2*Math.PI*j/N))),I=Array(N).fill(0);
+ for(let j=1,k=0;j<N;j++){let d=N>>1;while(k&d){k^=d;d>>=1}k^=d;if(j<k)[R[j],R[k]]=[R[k],R[j]]}
+ for(let L=2;L<=N;L*=2)for(let j=0;j<N;j+=L)for(let k=0;k<L/2;k++){
+  let u=j+k,v=u+L/2,t=-2*Math.PI*k/L,cr=Math.cos(t),ci=Math.sin(t),re=R[v]*cr-I[v]*ci,im=R[v]*ci+I[v]*cr;
+  R[v]=R[u]-re;I[v]=I[u]-im;R[u]+=re;I[u]+=im
+ }
+ let p=R.slice(0,257).map((r,k)=>Math.hypot(r,I[k])),peak=Math.max(1e-10,...p);
+ let z=p.map(v=>Math.max(-65,20*Math.log10(Math.max(v/peak,1e-9))));ftCache.set(a,z);return z
+}
+function waves(r){
+ let [c,w,h]=ctx("wave"),freq=mode==="fft",n=freq?257:+$("zoom").value,left=13,right=w-13,wide=right-left,grid=w<500?4:8,
+ rows=[[blue,"OUT1",T("TX command", "คำสั่งส่ง"),D.tx],[green,"IN2",T("TX reference", "อ้างอิงส่ง"),r.ref],[gold,"IN1",T("RX coil", "ขดลวดรับ"),r.rx]],rowH=(h-23)/3;
+ const x=j=>left+j/(n-1)*wide;
+ for(let k=0;k<=grid;k++){let X=left+k*wide/grid;segment(c,X,0,X,h-24);let a=k/grid*(freq?D.fs/2000:(n-1)*1e6/D.fs);label(c,norm(a,freq?1:0)+(k===grid?(freq?" kHz":" µs"):""),X,h-6,muted,k===0?"left":k===grid?"right":"center",10)}
+ rows.forEach(([col,name,what,a],j)=>{
+ let top=j*rowH,mid=top+rowH*.6,pk=Math.max(1e-10,...a.map(Math.abs)),step=10**Math.floor(Math.log10(pk)),limit=j===0?1:Math.ceil(pk/step)*step;
+ let y=freq?v=>top+rowH*(.3-v/65*.62):v=>mid-v/limit*rowH*.32;
+ if(j)segment(c,0,top,w,top,"#2b3d4d");
+ label(c,name,left,top+16,col,"left",12,true);label(c,what,left+48,top+16,"#b0c4d1","left",12,true);
+ const vals=freq?fft(a):a.slice(0,n);
+ let detail=freq?"0 … −65 dB":j===0?"±1.0 norm":("±"+limit+" counts");
+ if(cursor!==null){let idx=Math.round(cursor*(n-1));detail=norm(vals[idx],freq?1:j?0:3)+(freq?" dB":j?" counts":" norm")}
+ label(c,detail,right,top+16,col,"right",11);
+ segment(c,left,mid,right,mid,"#364b5b",[3,3]);
+ if(freq){c.beginPath();c.moveTo(left,y(-65));vals.forEach((v,k)=>c.lineTo(x(k),y(v)));c.lineTo(right,y(-65));c.fillStyle=col+"22";c.fill()}
+ path(c,vals,x,y,col,w<560?1:1.35);
+ if(cursor!==null){let idx=Math.round(cursor*(n-1));c.fillStyle=col;c.beginPath();c.arc(x(idx),y(vals[idx]),3,0,Math.PI*2);c.fill()}
+ });
+ if(cursor!==null)segment(c,left+cursor*wide,0,left+cursor*wide,h-22,"#deeffa",[4,3]);
+ text("scopeNote",freq?T("Hann · dB relative to each channel peak", "Hann · dB เทียบค่าสูงสุดแต่ละช่อง"):cursor===null?T("Chirp 17 / 32 · independent scales", "เชิร์ป 17 / 32 · สเกลแยกแต่ละช่อง"):norm(cursor*(n-1)*1e6/D.fs,1)+T(" µs · sample cursor", " µs · ตำแหน่งตัวอย่าง"));
+}
+function trace(){
+ let [c,w,h]=ctx("timeline"),left=34,wide=w-53,top=12,bot=h-23,hi=Math.max(10,...F.map(r=>Math.max(r.motion,r.offset))),limit=Math.ceil(hi/10)*10;
+ const x=j=>left+wide*j/(total()-1),y=v=>bot-(bot-top)*Math.log1p(v)/Math.log1p(limit);
+ c.fillStyle="#859bad12";c.fillRect(left,top,x(D.warmup)-left,bot-top);label(c,T("AIR", "ฐาน"),left+6,top+14,muted,"left",10);
+ for(let k of [0,5,limit]){segment(c,left,y(k),left+wide,y(k),k===5?"#668096":line,k===5?[4,4]:[]);label(c,k,26,y(k)+3,muted,"right",10)}
+ let step=total()>180&&w<450?2:1;
+ for(let k=0;k<(total()-1)*D.dt;k+=step){let X=x(k/D.dt);segment(c,X,top,X,bot);label(c,k+"s",X,h-6,muted,"center",10)}
+ for(let [key,color] of [["offset",gold],["motion",green]]){
+ let slice=F.slice(D.warmup).map(r=>r[key]);path(c,slice,j=>x(j+D.warmup),y,color,1.9);
+ if(i>=D.warmup&&F[i]){c.fillStyle=color;c.beginPath();c.arc(x(i),y(F[i][key]),3.5,0,2*Math.PI);c.fill()}
+ }
+ segment(c,x(i),top,x(i),bot,"#ecf7fc",[2,2]);
+}
+function stable(){
+ if(offline||D.status.startsWith("Stopped"))return null;
+ let win=F.slice(Math.max(0,i-9),i+1);
+ if(win.length<10||!win.every(q=>q.state==="OFFSET"&&q.level>0))return null;
+ let a=win.map(q=>q.level).sort((a,b)=>a-b), mid=(a[4]+a[5])/2;
+ return a[9]-a[0]<mid*.12?[mid,(a[9]-a[0])/2]:null
+}
+function validProfile(p){
+ return p.length>=3&&p.every(([x,v,s],j)=>!j||(x>p[j-1][0] && p[j-1][1]-p[j-1][2]>v+s))
+}
+function rangeNow(r){
+ let reason=T("At least three reference gaps required", "รอจุดอ้างอิงอย่างน้อย 3 ระยะ"),value=null;
+ if(validProfile(points)){
+ if(r.state==="AIR CAL")reason=T("Recording the empty-coil baseline", "กำลังเก็บค่าพื้นฐานของพื้นที่ว่าง");
+ else if(r.state==="QUIET")reason=T("No clear change from baseline", "ยังไม่พบสัญญาณเปลี่ยนชัดเจน");
+ else if(!stable())reason=T("Hold still for at least 10 stable frames", "รอวัตถุหยุดนิ่งอย่างน้อย 10 เฟรม");
+ else{
+ let v=stable()[0];reason=T("Outside the calibrated range", "อยู่นอกช่วงสอบเทียบ");
+ for(let k=1;k<points.length;k++){
+ let [x,a,u]=points[k-1],[z,b,s]=points[k];
+ if(v<=a&&v>=b){value=x+(a-v)/(a-b)*(z-x);reason=preset?T("Illustrative estimate from simulated points", "ตัวอย่างจากจุดสมมติ ยังไม่ได้วัดระยะจริง"):T("Estimate valid for the same target and orientation only", "ประมาณจากวัตถุและทิศทางที่ใช้สอบเทียบ");break}
+ }}
+ }else if(points.length>=3)reason=T("Responses overlap or do not decrease with distance", "จุดอ้างอิงทับกันหรือไม่ได้ลดลงตามระยะ");
+ let num=value===null?"—":"≈ "+norm(value,1);
+ text("dist",num);text("compact",num+(value===null?"":" cm")+(sim?T(" · demo", " · จำลอง"):""));text("reason",reason);
+ text("fit",preset?T("DEMO ONLY", "ตัวอย่าง"):validProfile(points)?T("INTERPOLATED", "ประมาณในช่วง"):T("UNCALIBRATED", "ยังไม่สอบเทียบ"));
+ text("dots",points.length?points.map(p=>p[0]).join(" · ")+" cm":T("0 reference points", "ยังไม่มีจุดอ้างอิง"));
+}
+function runStatus(){
+ return {"Waiting for terminal":T("Waiting for terminal","รอเริ่มจาก Terminal"),
+   "Checking board":T("Checking board","กำลังตรวจบอร์ด"),
+   "Receiving":T("Receiving","กำลังรับข้อมูล"),
+   "Complete":T("Complete","จบรอบ")}[D.status]||T("Stopped","หยุดแล้ว");
+}
+function draw(){
+ let r=F[i],end=D.status==="Complete";
+ if(live){
+   let stopped=D.status.startsWith("Stopped");
+   $("liveNote").hidden=end&&!offline;
+   text("liveNote",sim?T("Simulated stream · No board connection","สตรีมจำลอง · ไม่เชื่อมต่อบอร์ด"):offline||stopped?T("Data stopped. Check OUT1 in the terminal before continuing.", "ข้อมูลหยุดอัปเดต • ตรวจสถานะ OUT1 ที่ Terminal ก่อนดำเนินการต่อ"):T("Freezing or closing the viewer only affects the display. Control the run in the terminal.", "หยุดภาพหรือปิดหน้าเว็บจะหยุดเฉพาะภาพ • ควบคุมรอบส่งที่ Terminal"));
+   if(offline||stopped){text("connect",T("Stopped","หยุดแล้ว"));text("flag",T("● STALE","● ข้อมูลเก่า"));if($("dialog").open)calRead();text("heading",T("Updates stopped", "ข้อมูลหยุดอัปเดต"));text("note",T("Check the terminal", "ตรวจสถานะที่ Terminal"));text("dist","—");text("compact","—");text("reason",T("No live data", "ไม่มีข้อมูลสด"));return}
+ }
+ text("connect",offline?T("Disconnected", "ขาดการเชื่อมต่อ"):live?runStatus():sim?T("Offline demo", "เดโมออฟไลน์"):T("Recorded data", "ข้อมูลย้อนหลัง"));
+ text("play",playing?(live&&!end?T("Freeze", "หยุดภาพ"):T("Ⅱ  Pause", "Ⅱ  พักภาพ")):(live&&!end?T("Follow live", "ดูสด"):T("▶  Play", "▶  เล่น")));
+ $("scrub").max=Math.max(0,F.length-1);$("scrub").value=i;text("frame","F "+(r?i+1:0)+" / "+total());text("clock",norm(i*D.dt,2)+" s");
+ for(const id of ["play","restart","export","scrub","cal","cal2"])$(id).disabled=!r;
+ if(!r){text("heading",T("Waiting for data", "รอข้อมูล"));text("note",T("Start from the terminal only", "เริ่มจาก Terminal เท่านั้น"));return}
+ let states={"AIR CAL":[T("Air calibration", "เก็บค่าพื้นฐาน"),T("Keep the space above the coil clear", "เว้นพื้นที่เหนือขดลวดให้ว่าง"),blue],QUIET:[T("No clear change", "ไม่พบการเปลี่ยนแปลง"),T("Signal near baseline", "สัญญาณอยู่ใกล้ค่าพื้นฐาน"),muted],OFFSET:[T("Sustained change", "พบสัญญาณเปลี่ยนค้าง"),T("A stationary target or baseline drift is possible", "อาจมีวัตถุอยู่นิ่งหรือค่าพื้นฐานเลื่อน"),gold],MOVING:[T("Possible motion", "อาจมีการเคลื่อนไหว"),T("Rapid changes over successive frames", "สัญญาณเปลี่ยนเร็วต่อเนื่อง"),green]};
+ let [msg,note,col]=states[r.state];
+ text("heading",msg);$("heading").style.color=col;text("note",note);const stateTH={"AIR CAL":"ตั้งค่าฐาน",QUIET:"นิ่ง",MOVING:"เคลื่อนไหว",OFFSET:"เปลี่ยนค้าง"};
+ text("flag","● "+T(r.state,stateTH[r.state]+" · "+r.state));$("flag").style.color=col;
+ for(let k of ["phase","mag","motion","offset"])text(k,r.state==="AIR CAL"?"—":norm(r[k],k==="mag"?4:k==="phase"?2:1)+(k==="phase"?"°":""));
+ $("field").style.opacity=$("glow").style.opacity=r.state==="AIR CAL"?0:Math.min(1,.1+r.offset/25);
+ waves(r);trace();rangeNow(r);if($("dialog").open)calRead();
+}
+function seek(j){playing=false;i=Math.max(0,Math.min(F.length-1,j));draw()}
+$("scrub").oninput=e=>seek(+e.target.value);
+$("timeline").onclick=e=>seek(Math.round((e.offsetX-34)/($("timeline").clientWidth-53)*(total()-1)));
+$("restart").onclick=()=>seek(0);
+$("play").onclick=()=>{playing=!playing;if(playing){if(live&&D.status!=="Complete")i=Math.max(0,F.length-1);else if(i===F.length-1)i=0}tick=performance.now();draw()};
+$("zoom").onchange=draw;
+$("mode").onclick=e=>{if(e.target.dataset.m){mode=e.target.dataset.m;for(let b of $("mode").children)b.classList.toggle("on",b.dataset.m===mode);$("zoom").hidden=mode==="fft";draw()}};
+$("wave").onpointermove=e=>{cursor=Math.min(1,Math.max(0,(e.offsetX-13)/($("wave").clientWidth-26)));if(F[i])waves(F[i])};
+$("wave").onpointerleave=()=>{cursor=null;if(F[i])waves(F[i])};
+function save(name,s,type){let a=document.createElement("a");a.href=URL.createObjectURL(new Blob([s],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+$("export").onclick=()=>{let k=["i","t","state","motion","offset","phase","mag","level"];save("prism-trace.csv",["source,frame_index,sample_s,state,motion,offset,phase_deg,delta_mag,response",...F.map(f=>[D.source,...k.map(x=>f[x])].join(","))].join("\n"),"text/csv")};
+function calRead(){let v=stable();text("reading",v?"F "+(i+1)+T("  /  RESPONSE  ", "  /  การตอบสนอง  ")+v[0].toFixed(5)+" ± "+v[1].toFixed(5):T("Wait for 10 stable OFFSET frames", "รอ OFFSET คงที่ 10 เฟรม"));$("add").disabled=!v}
+function table(){
+ $("points").replaceChildren();
+ points.forEach(([x,a,s],j)=>{let row=$("points").insertRow();[x,a.toFixed(5),s.toFixed(5)].forEach(v=>row.insertCell().textContent=v);let b=document.createElement("button");b.textContent="×";b.setAttribute("aria-label",T("Remove ","ลบจุด ")+x+" cm");b.onclick=()=>{points.splice(j,1);preset=false;table()};row.insertCell().appendChild(b)});
+ text("verify",validProfile(points)?T("Ready to interpolate within the recorded range", "พร้อมประมาณภายในช่วงที่บันทึกไว้"):T("Use at least three gaps with decreasing responses and non-overlapping spreads", "ต้องการ ≥ 3 จุดที่สัญญาณลดลงตามระยะและช่วงความแปรปรวนไม่ซ้อนกัน"));
+ $("save").disabled=!points.length;draw()
+}
+function notice(s){text("prompts",s)}
+$("cal").onclick=$("cal2").onclick=()=>{if(F.length)playing=false;$("dialog").showModal();notice(sim?T("Simulation only. This profile cannot be used with board data.", "ข้อมูลจำลองเท่านั้น โปรไฟล์นี้ใช้กับบอร์ดจริงไม่ได้"):T("Choose a stable frame and save the profile for the next run.", "เก็บจุดจากรอบที่วางวัตถุค้าง แล้วส่งออก Profile เพื่อใช้ต่อในรอบถัดไป"));table();calRead()};
+$("add").onclick=()=>{let v=stable(),x=+$("gap").value;if(!v||!$("gap").checkValidity()||x<=0)return notice(T("Check the gap and select a stable interval", "ตรวจระยะและเลือกช่วงที่นิ่ง"));if(preset)points=[];preset=false;points=points.filter(p=>p[0]!==x);points.push([x,...v]);points.sort((a,b)=>a[0]-b[0]);notice(T("Saved "+x+" cm. The newest reading replaces an earlier point at this gap.","บันทึก "+x+" ซม. แล้ว • ระยะซ้ำจะแทนค่าจุดเดิม"));table()};
+$("reset").onclick=()=>{points=[];preset=false;notice(T("Points cleared", "ล้างจุดแล้ว"));table()};
+$("save").onclick=()=>save("prism-calibration.json",JSON.stringify({schema:"prism-gap-v1",sim,preset,points},null,2),"application/json");
+$("load").onclick=()=>$("file").click();
+$("file").onchange=async e=>{try{
+ let file=e.target.files[0];if(!file||file.size>50000)throw Error();
+ let p=JSON.parse(await file.text());
+ if(p.schema!=="prism-gap-v1"||p.sim!==sim||(!sim&&p.preset)||!Array.isArray(p.points)||p.points.length>100||!p.points.every(q=>Array.isArray(q)&&q.length===3&&q.every(Number.isFinite)&&q[0]>=.1&&q[0]<=200&&q[1]>0&&q[2]>=0))throw Error();
+ points=p.points.sort((a,b)=>a[0]-b[0]);preset=!!p.preset;notice(T("Profile loaded. Keep target and orientation unchanged.", "โหลดโปรไฟล์แล้ว โปรดใช้กับวัตถุและท่าเดิม"));table()
+ }catch{notice(T("Invalid profile or incompatible data source", "โปรไฟล์ไม่ตรงกับแหล่งข้อมูลหรือไฟล์ไม่ถูกต้อง"))}e.target.value=""};
+$("info").onclick=()=>$("guide").showModal();
+addEventListener("resize",draw);
+function play(t){
+ if(playing&&(!live||D.status==="Complete")&&F.length&&t-tick>=D.dt*1000){
+ let steps=Math.floor((t-tick)/(D.dt*1000));tick+=steps*D.dt*1000;i+=steps;
+ if(i>=F.length){if(sim&&!live)i%=F.length;else{i=F.length-1;playing=false}}draw()}
+ requestAnimationFrame(play)
+}
+async function poll(){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),2500);
+ try{
+ let r=await fetch("frames/"+F.length,{cache:"no-store",signal:controller.signal});if(!r.ok)throw Error();
+ let packet=await r.json();offline=false;D.status=packet.status;F.push(...packet.frames);
+ if(playing)i=Math.max(0,F.length-1);
+ if(D.status==="Complete"||D.status.startsWith("Stopped")){playing=false;draw();return}
+ draw()
+ }catch{offline=true;draw()}finally{clearTimeout(timeout)}
+ setTimeout(poll,offline?500:30)}
+initLanguage();if(live)poll();requestAnimationFrame(play)
+</script></body></html>
