@@ -1,5 +1,7 @@
 # PRISM-R · Red Pitaya
 
+[PRISM Research · ทิศทางงานวิจัย](docs/PRISM-RESEARCH.md) · PRISM-MIS · PRISM-R · PRISM-ESM (AURA)
+
 ## Phase 3E · RF hand gap calibration · EN / TH
 
 [Calibration guide / วิธีสอบเทียบระยะ](docs/RF-DISTANCE.md) · Use resonance shift and amplitude drop at 1, 2, 3, 5 and 10 cm. เปิดเดโมออฟไลน์แล้วเลือกปุ่ม 4 สีส้มเพื่อดูตัวอย่างทดสอบนอกชุดสอบเทียบ
