@@ -379,3 +379,163 @@ class MiddleBandCliTests(TrackCliTests):
                 _, status = self.status()
                 self.assertFalse(status["device_access_attempted"])
         self.assertEqual(self.sessions, [])
+
+
+class HighLevelTests(unittest.TestCase):
+    """Owner exception 2026-12-19: up to 0.30 V setting in track mode, every band, with a 0.8 V input headroom stop."""
+
+    def run_agent(self, decimation, amplitude, changes=None, gain=(0.75, 0.88)):
+        # load mode not readable, as on Board A (RP_NOTS 24)
+        fake = FakeBoard(source=(0, 0), gain=gain, status={"rp_GenSetLoadMode": 24, "rp_GenGetLoadMode": 24})
+        board = Board(fake)
+        self.addCleanup(board.tmp.cleanup)
+        env = board.env()
+        records = []
+        env.record_sink = lambda i, t, trig, written, data: records.append(data)
+        job, arrays = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, amplitude, decimation, 0.125, high_level=True))
+        job.update(changes or {})
+        rc, meta, _ = ba.run_job(job, arrays, env)
+        self.assertEqual(fake.enabled, [False, False])
+        return rc, meta, records, fake
+
+    def test_high_level_plays_the_approved_setting_in_every_band(self):
+        for decimation in (256, 32, 8, 1):
+            with self.subTest(decimation=decimation):
+                rc, meta, records, _ = self.run_agent(decimation, 0.30)
+                self.assertEqual(rc, 0, meta)
+                self.assertEqual(len(records), 3)
+                self.assertAlmostEqual(meta["readback"]["ch1"]["amp_v"], 0.30)
+                self.assertAlmostEqual(meta["worst_case_dac_peak_v"], 0.60)
+
+    def test_high_level_needs_the_explicit_flag_and_stays_capped(self):
+        for changes, amplitude in ((dict(allow_high_level=False), 0.30), ({}, 0.31),
+                                   (dict(approved_vmax=0.2), 0.30), (dict(allow_track=False), 0.30)):
+            with self.subTest(changes=changes, amplitude=amplitude):
+                if amplitude > ba.HIGH_PEAK_V:
+                    with self.assertRaises(ValueError):
+                        ct.request(TEST_BOARD, TEMPLATE, 3, amplitude, 256, 0.125, high_level=True)
+                    job, arrays = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, 0.30, 256, 0.125, high_level=True))
+                    job.update(amplitude_v=amplitude, approved_vmax=amplitude)
+                    fake = FakeBoard(source=(0, 0))
+                    board = Board(fake)
+                    self.addCleanup(board.tmp.cleanup)
+                    env = board.env()
+                    env.record_sink = lambda *a: None
+                    rc, _, _ = ba.run_job(job, arrays, env)
+                else:
+                    rc, _, _, fake = self.run_agent(256, amplitude, changes)
+                self.assertEqual(rc, ba.EXIT_REFUSED)
+                self.assertFalse(any(fake.ever_enabled))
+
+    def test_frame_mode_keeps_the_old_cap(self):
+        fake = FakeBoard(source=(0, 0))
+        board = Board(fake)
+        self.addCleanup(board.tmp.cleanup)
+        job, arrays = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, 0.30, 256, 0.125, high_level=True))
+        job.update(mode="frame")
+        rc, _, _ = ba.run_job(job, arrays, board.env())
+        self.assertEqual(rc, ba.EXIT_REFUSED)
+        self.assertFalse(any(fake.ever_enabled))
+
+    def test_an_input_above_the_headroom_stops_before_the_frame_leaves_the_board(self):
+        rc, meta, records, fake = self.run_agent(256, 0.30, gain=(3.0, 0.88))  # IN1 near 0.9 V peak
+        self.assertNotEqual(rc, 0)
+        self.assertIn("headroom", meta["error"])
+        self.assertEqual(records, [])
+        self.assertTrue(meta["outputs_off_confirmed"])
+
+    def test_without_high_level_the_host_keeps_the_low_cap(self):
+        with self.assertRaises(ValueError):
+            ct.request(TEST_BOARD, TEMPLATE, 3, 0.30, 256, 0.125)
+        job, _ = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, 0.05, 256, 0.125))
+        self.assertEqual((job["amplitude_v"], job.get("allow_high_level", False)), (0.025, False))
+        job, _ = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 3, 0.30, 1, 0.125, high_level=True))
+        self.assertEqual((job["amplitude_v"], job["allow_high_level"], job["allow_rf"]), (0.30, True, True))
+        with self.assertRaises(ValueError):
+            bt.RedPitayaTransport(InProcessRunner(None), wiring_confirmed=True, allow_board_code=True,
+                                  approved_vmax=0.30, board=TEST_BOARD)
+
+
+    def test_the_one_job_per_frame_path_refuses_the_high_level(self):
+        board = Board(FakeBoard(source=(0, 0)))
+        self.addCleanup(board.tmp.cleanup)
+        transport = bt.RedPitayaTransport(InProcessRunner(board.env()), wiring_confirmed=True, allow_board_code=True,
+                                          approved_vmax=0.30, board=TEST_BOARD, high_level=True)
+        self.assertTrue(transport.verify_capabilities()["ok"])
+        with self.assertRaisesRegex(RuntimeError, "track mode only"):
+            transport.capture_coil_frame(TEMPLATE)
+        self.assertFalse(any(board.fake.ever_enabled))
+
+
+class HighLevelCliTests(TrackCliTests):
+    def test_cli_high_level_track_run(self):
+        code = cli.main(["board", "frame", "--allow-board-code", "--coil-wiring", "--vmax", "0.30", "--high-level",
+                         "--track", "--repeat", "4", "--out", str(self.out)])
+        self.assertEqual(code, 0)
+        _, status = self.status()
+        self.assertEqual(status["status"], "COMPLETE")
+        self.assertTrue(status["high_level"])
+        self.assertAlmostEqual(status["coil_frames"][0]["amplitude_v"], 0.30)
+        self.assertAlmostEqual(status["coil_frames"][0]["worst_case_dac_peak_v"], 0.60)
+
+    def test_cli_high_level_needs_track_and_the_flag(self):
+        for extra in (["--vmax", "0.30"], ["--vmax", "0.30", "--track"], ["--vmax", "0.30", "--high-level"],
+                      ["--vmax", "0.31", "--high-level", "--track"]):
+            with self.subTest(extra):
+                code = cli.main(["board", "frame", "--allow-board-code", "--coil-wiring", *extra,
+                                 "--out", str(self.out)])
+                self.assertEqual(code, 2)
+                _, status = self.status()
+                self.assertFalse(status["device_access_attempted"])
+        self.assertEqual(self.sessions, [])
+
+
+class HighLevelBenchFixTests(unittest.TestCase):
+    """Found by the empty-coil ramp on Board A, 2026-12-19 10:07-10:10 UTC."""
+
+    def test_a_float32_readback_of_the_setting_is_accepted(self):
+        fake = FakeBoard(source=(0, 0), gain=(0.75, 0.88))
+        rp = fake.module()
+        ok = ba.generator_readback  # the board reads back 0.30000001192092896 for a 0.30 V setting
+        fake.gen[0]["amp"] = fake.gen[1]["amp"] = 0.30
+        problems = [p for p in ok(rp, 0.30, cap=ba.HIGH_PEAK_V)[1] if "amplitude" in p]
+        self.assertEqual(problems, [])
+        fake.gen[0]["amp"] = fake.gen[1]["amp"] = float(np.float32(0.30))
+        problems = [p for p in ok(rp, 0.30, cap=ba.HIGH_PEAK_V)[1] if "amplitude" in p]
+        self.assertEqual(problems, [])
+        fake.gen[0]["amp"] = 0.3001
+        problems = [p for p in ok(rp, 0.30, cap=ba.HIGH_PEAK_V)[1] if "amplitude" in p]
+        self.assertEqual(len(problems), 1)
+
+    def test_the_headroom_stop_names_the_channel_the_peak_and_the_part_of_the_record(self):
+        rc, meta, records, _ = HighLevelTests.run_agent(self, 256, 0.30, gain=(3.0, 0.88))
+        self.assertNotEqual(rc, 0)
+        self.assertRegex(meta["error"], r"IN1 \d+ codes in the (guard|frame|TX-off window)")
+
+
+class StaleTailTests(unittest.TestCase):
+    """The final sample of a record is not data (stale ring value); the board-side stops must ignore it."""
+
+    def run_with_stale_tail(self, value, high_level):
+        original = ba.read_record
+
+        def stale(rp, ch, start, ring, post):
+            record = original(rp, ch, start, ring, post)
+            record[-1] = value
+            return record
+
+        fake = FakeBoard(source=(0, 0), gain=(0.75, 0.88), status={"rp_GenSetLoadMode": 24, "rp_GenGetLoadMode": 24})
+        board = Board(fake)
+        self.addCleanup(board.tmp.cleanup)
+        env = board.env()
+        env.record_sink = lambda *a: None
+        vmax = 0.30 if high_level else 0.05
+        job, arrays = ba.unpack(ct.request(TEST_BOARD, TEMPLATE, 2, vmax, 256, 0.125, high_level=high_level))
+        with mock.patch.object(ba, "read_record", stale):
+            return ba.run_job(job, arrays, env)
+
+    def test_a_large_stale_final_sample_does_not_stop_a_frame(self):
+        for high_level, value in ((True, 7000), (False, 8191)):
+            with self.subTest(high_level=high_level):
+                rc, meta, _ = self.run_with_stale_tail(value, high_level)
+                self.assertEqual(rc, 0, meta.get("error"))

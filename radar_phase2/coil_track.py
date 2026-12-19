@@ -36,15 +36,18 @@ def check_plan(decimation: int, count: int, period_s: float) -> None:
 
 
 def request(board: dict[str, str], template: np.ndarray, count: int, vmax: float, decimation: int,
-            period_s: float) -> bytes:
+            period_s: float, *, high_level: bool = False) -> bytes:
+    """Without high_level the setting is half of vmax (load mode unknown); with it, the setting is vmax
+    (at most HIGH_PEAK_V) and the agent stops at the input headroom instead."""
     check_plan(decimation, count, period_s)
-    if not 0 < vmax <= ba.MAX_PEAK_V:
+    if not 0 < vmax <= (ba.HIGH_PEAK_V if high_level else ba.MAX_PEAK_V):
         raise ValueError("Invalid output approval")
     wave = np.asarray(template, dtype=np.float32)
     job = dict(board=board, mode="track", allow_track=True, allow_rf=decimation != ba.DECIMATION,
                label=bt.COIL_LABEL,
                outputs=[1], decimation=decimation, wiring_confirmed=True, frames=count, period_s=period_s,
-               approved_vmax=vmax, amplitude_v=vmax / 2, timeout_s=ba.MAX_TIMEOUT_S,
+               approved_vmax=vmax, amplitude_v=vmax if high_level else vmax / 2, timeout_s=ba.MAX_TIMEOUT_S,
+               allow_high_level=bool(high_level),
                deadline_s=FRAME_DEADLINE_S, post_samples=ba.FRAME)
     return ba.pack(job, {"out1": wave, "out2": np.zeros_like(wave)})
 
@@ -116,8 +119,9 @@ def track_frames(transport: bt.RedPitayaTransport, template: np.ndarray, decimat
     t = np.asarray(template, dtype=float)
     if t.shape != (ba.FRAME,) or not np.all(np.isfinite(t)) or np.max(np.abs(t)) > 1.0:
         raise ValueError(f"the coil template must be {ba.FRAME} finite samples within -1..1")
-    amplitude = transport.approved_vmax / 2
-    payload = request(transport.board, t, count, transport.approved_vmax, decimation, period_s)
+    high = getattr(transport, "high_level", False)
+    amplitude = transport.approved_vmax if high else transport.approved_vmax / 2
+    payload = request(transport.board, t, count, transport.approved_vmax, decimation, period_s, high_level=high)
 
     def on_record(index, elapsed, trig, written, data):
         meta = dict(trigger_pointer=list(trig), written_after_trigger=list(written), trigger_source_ok=True,

@@ -16,7 +16,7 @@ from . import board_transport as bt
 from .coil_session import coil_frames
 from .coil_track import check_plan, track_frames
 from .core import GRID, Scene, analyze, simulate, synthesize
-from .hardware import CAPTURE_TIMEOUT_S, MAX_OUTPUT_PEAK_V, MockTransport, preflight, run_hil
+from .hardware import CAPTURE_TIMEOUT_S, HIGH_OUTPUT_PEAK_V, MAX_OUTPUT_PEAK_V, MockTransport, preflight, run_hil
 from .output import folder, json_text, replay, save
 
 
@@ -39,6 +39,9 @@ def parser():
             sub.add_argument("--decimation", type=int,
                              help="frame: play the chirp at 19.5-175.8 kHz (256), 0.156-1.406 MHz (32), "
                                   "0.625-5.625 MHz (8) or 5-45 MHz (1); below 256 it radiates and needs --rf")
+            sub.add_argument("--high-level", action="store_true",
+                             help="frame --track: owner exception, generator setting = --vmax up to 0.30 V, "
+                                  "with a 0.8 V input headroom stop on the board")
             sub.add_argument("--track", action="store_true",
                              help="frame: loop the frames on the board in one SSH job (--repeat up to 240)")
             sub.add_argument("--period", type=float,
@@ -149,8 +152,12 @@ def save_coil_frames(out, template, results, status) -> None:
 def board_frame(args, status, out) -> dict:
     if not args.coil_wiring:
         raise RuntimeError("a frame into the PRISM coil needs --coil-wiring, the owner's statement of the wiring")
-    if args.vmax is None or not 0 < args.vmax <= MAX_OUTPUT_PEAK_V:
-        raise RuntimeError(f"a frame needs --vmax in (0, {MAX_OUTPUT_PEAK_V}] V, the owner's approval")
+    high = bool(getattr(args, "high_level", False))
+    if high and not getattr(args, "track", False):
+        raise RuntimeError("--high-level applies to --track only")
+    cap = HIGH_OUTPUT_PEAK_V if high else MAX_OUTPUT_PEAK_V
+    if args.vmax is None or not 0 < args.vmax <= cap:
+        raise RuntimeError(f"a frame needs --vmax in (0, {cap}] V, the owner's approval")
     chosen = getattr(args, "decimation", None)
     decimation = chosen if chosen is not None else (1 if args.rf else ba.DECIMATION)
     if decimation not in ba.DECIMATIONS:
@@ -174,9 +181,9 @@ def board_frame(args, status, out) -> dict:
     config = bt.load_board()
     runner = board_runner(args, config)
     transport = bt.RedPitayaTransport(runner, wiring_confirmed=True, allow_board_code=True,
-                                      approved_vmax=args.vmax, board=bt.board_identity(config))
+                                      approved_vmax=args.vmax, board=bt.board_identity(config), high_level=high)
     scale = ba.DECIMATION / decimation
-    status.update(approved_vmax=args.vmax, repeat=args.repeat, decimation=decimation,
+    status.update(approved_vmax=args.vmax, high_level=high, repeat=args.repeat, decimation=decimation,
                   radiates=decimation != ba.DECIMATION,
                   band_hz=[19531.25 * scale, 175781.25 * scale],
                   wiring="PRISM coil, round C/D: OUT1 -> Y -> TX coil and IN2, IN1 = RX Donut, OUT2 open, no pad")

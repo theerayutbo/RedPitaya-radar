@@ -34,7 +34,8 @@ from typing import Any, Callable, Iterator, Mapping
 import numpy as np
 
 from . import board_agent as ba
-from .hardware import BURST_COUNT, CAPTURE_TIMEOUT_S, DECIMATION, MAX_OUTPUT_PEAK_V, OUTPUT_OFFSET_V, TABLE_RATE_HZ
+from .hardware import (BURST_COUNT, CAPTURE_TIMEOUT_S, DECIMATION, HIGH_OUTPUT_PEAK_V, MAX_OUTPUT_PEAK_V,
+                       OUTPUT_OFFSET_V, TABLE_RATE_HZ)
 
 PROJECT = Path(__file__).resolve().parents[1]
 # Board A identity and access stay out of git: KEY=VALUE lines in board_a.env (see board_a.env.example).
@@ -251,13 +252,16 @@ class RedPitayaTransport:
 
     def __init__(self, runner: Runner, *, wiring_confirmed: bool, allow_board_code: bool,
                  approved_vmax: float | None, board: Mapping[str, str],
-                 sleep: Callable[[float], None] = time.sleep, off_wait_s: float = OFF_WAIT_S) -> None:
+                 sleep: Callable[[float], None] = time.sleep, off_wait_s: float = OFF_WAIT_S,
+                 high_level: bool = False) -> None:
         if allow_board_code is not True:
             raise RuntimeError("running the PRISM-R agent on the board needs explicit permission")
         if wiring_confirmed is not True:
             raise RuntimeError("loopback wiring has not been confirmed by the operator")
-        if not isinstance(approved_vmax, (int, float)) or not 0 < approved_vmax <= MAX_OUTPUT_PEAK_V:
-            raise ValueError(f"approved_vmax must be in (0, {MAX_OUTPUT_PEAK_V}] V, got {approved_vmax!r}")
+        cap = HIGH_OUTPUT_PEAK_V if high_level else MAX_OUTPUT_PEAK_V
+        if not isinstance(approved_vmax, (int, float)) or not 0 < approved_vmax <= cap:
+            raise ValueError(f"approved_vmax must be in (0, {cap}] V, got {approved_vmax!r}")
+        self.high_level = bool(high_level)
         if (not isinstance(board, Mapping) or set(board) != {"host", "mac"}
                 or not all(isinstance(v, str) and v for v in board.values())):
             raise ValueError("board must name host and mac (see load_board)")
@@ -357,6 +361,8 @@ class RedPitayaTransport:
                              f"got {decimation!r}")
         if not self.capabilities_verified:
             raise RuntimeError("coil frame blocked: the capability check has not passed")
+        if self.high_level:
+            raise RuntimeError("the high-level exception applies to track mode only")
         amplitude = self.approved_vmax / 2
         job = dict(mode="frame", label=label, amplitude_v=amplitude, approved_vmax=self.approved_vmax,
                    wiring_confirmed=True, timeout_s=float(CAPTURE_TIMEOUT_S), deadline_s=BOARD_DEADLINE_S,

@@ -43,7 +43,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.4"
+AGENT_VERSION = "2026-12-19.5"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -52,6 +52,11 @@ DECIMATION = 256
 GUARD = 256
 TABLE_RATE_HZ = 125e6 / DECIMATION / FRAME
 MAX_PEAK_V = 0.050
+# Owner exception of 2026-12-19, track mode only: a generator setting up to 0.30 V (as the PRISM tools
+# use), with allow_high_level. The load mode cannot be read back, so the DAC may be at twice the setting;
+# instead of halving, every frame stops before it leaves the board if IN1 or IN2 exceeds HEADROOM_CODES.
+HIGH_PEAK_V = 0.30
+HEADROOM_CODES = 6554  # 0.8 V on the nominal 1 V / 8192 codes input range
 MAX_TIMEOUT_S = 0.25
 MAX_DEADLINE_S = 10.0
 SETTLE_S = 0.02
@@ -291,15 +296,15 @@ def capabilities(rp: Any) -> dict[str, Any]:
     }
 
 
-def validate(job: dict[str, Any], arrays: dict[str, Any], mode: str) -> tuple:
+def validate(job: dict[str, Any], arrays: dict[str, Any], mode: str, cap: float = MAX_PEAK_V) -> tuple:
     amplitude = job.get("amplitude_v")
-    if not isinstance(amplitude, (int, float)) or not 0 < amplitude <= MAX_PEAK_V:
-        raise Refused(f"amplitude {amplitude!r} V is outside (0, {MAX_PEAK_V}] V")
+    if not isinstance(amplitude, (int, float)) or not 0 < amplitude <= cap:
+        raise Refused(f"amplitude {amplitude!r} V is outside (0, {cap}] V")
     if mode == "frame":
         if job.get("wiring_confirmed") is not True:
             raise Refused("loopback wiring has not been confirmed by the operator")
         approved = job.get("approved_vmax")
-        if not isinstance(approved, (int, float)) or not 0 < approved <= MAX_PEAK_V:
+        if not isinstance(approved, (int, float)) or not 0 < approved <= cap:
             raise Refused(f"no valid output approval (approved_vmax {approved!r})")
         if amplitude > approved:
             raise Refused(f"amplitude {amplitude} V exceeds the approval {approved} V")
@@ -377,8 +382,8 @@ def setup_generator(rp: Any, waves: tuple[np.ndarray, np.ndarray], amplitude: fl
     return load_set
 
 
-def generator_readback(rp: Any, amplitude: float,
-                       table_rate: float = TABLE_RATE_HZ, count: int = 1) -> tuple[dict[str, Any], list[str]]:
+def generator_readback(rp: Any, amplitude: float, table_rate: float = TABLE_RATE_HZ, count: int = 1,
+                       cap: float = MAX_PEAK_V) -> tuple[dict[str, Any], list[str]]:
     readback: dict[str, Any] = {}
     problems: list[str] = []
     for label, ch in (("ch1", rp.RP_CH_1), ("ch2", rp.RP_CH_2)):
@@ -417,7 +422,7 @@ def generator_readback(rp: Any, amplitude: float,
             (rb["load_mode"] in ("unavailable", "not supported") or rb["load_mode"] == int(rp.RP_GEN_HI_Z),
              f"load mode {rb['load_mode']} (want Hi-Z)"),
             (abs(rb["freq_hz"] / table_rate - 1) <= 2e-6, f"frequency {rb['freq_hz']}"),
-            (abs(rb["amp_v"] - amplitude) <= 1e-6 and rb["amp_v"] <= MAX_PEAK_V + 1e-9,
+            (abs(rb["amp_v"] - amplitude) <= 1e-6 and rb["amp_v"] <= cap + 1e-6,
              f"amplitude {rb['amp_v']}"),
             (abs(rb["offset_v"]) <= 1e-6, f"offset {rb['offset_v']}"),
             (rb["trigger_source"] == int(rp.RP_GEN_TRIG_SRC_INTERNAL),
@@ -759,6 +764,18 @@ def send_record(index, elapsed, trig, written, data):
     out.flush()
 
 
+def headroom_report(data):
+    """Where a record passed the headroom: channel, peak codes and the part of the record."""
+    parts = []
+    for name, row in (("IN1", data[0]), ("IN2", data[1])):
+        mag = np.abs(row.astype(np.int32))
+        k = int(np.argmax(mag))
+        if mag[k] > HEADROOM_CODES:
+            part = "guard" if k < GUARD else ("frame" if k < GUARD + FRAME else "TX-off window")
+            parts.append(f"{name} {int(mag[k])} codes in the {part} at sample {k}")
+    return "; ".join(parts)
+
+
 def track_frames(rp, env, meta, count, timeout, decimation, period, deadline):
     """Finite coil frames looped on the board, each sent as a full record (guard, frame, TX-off window).
 
@@ -812,7 +829,11 @@ def track_frames(rp, env, meta, count, timeout, decimation, period, deadline):
         ok(rp.rp_AcqStop(), "track stop")
         for ch in channels:
             ok(rp.rp_AcqAxiEnable(ch, False), "track AXI disable")
-        if np.any(np.abs(data.astype(np.int32)) >= 8100):
+        # the final sample is not data: it has held stale ring values (2026-12-19), so it is not judged
+        judged = data[:, :-1]
+        if meta.get("high_level") and np.any(np.abs(judged.astype(np.int32)) > HEADROOM_CODES):
+            raise RuntimeError("headroom stop (0.8 V) at high level: " + headroom_report(judged))
+        if np.any(np.abs(judged.astype(np.int32)) >= 8100):
             raise RuntimeError("clipped track frame")
         reference = float(np.std(data[1, GUARD:GUARD + FRAME]))
         if reference < 3 or float(np.std(data[1, GUARD + FRAME + GUARD:-1])) > max(3., .1 * reference):
@@ -855,11 +876,17 @@ def _body(job, arrays, env, meta, out, state) -> int:
                 or type(period) not in (int, float) or not TRACK_MIN_PERIOD_S <= period <= TRACK_MAX_PERIOD_S
                 or count * period > TRACK_MAX_S):
             raise Refused("explicit finite track approval, frame count and period required")
-        wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame")
-        if (outputs != (1,) or np.any(wave2) or 2 * amplitude > job["approved_vmax"] or post != FRAME
+        high = job.get("allow_high_level") is True
+        cap = HIGH_PEAK_V if high else MAX_PEAK_V
+        wave1, wave2, amplitude, timeout_s, post, outputs, decimation = validate(job, arrays, "frame", cap)
+        # without the exception the setting is half the approval (load mode unknown); with it, the setting is
+        # at most the approval and the per-frame headroom stop protects the inputs
+        limit = job["approved_vmax"] if high else job["approved_vmax"] / 2
+        if (outputs != (1,) or np.any(wave2) or amplitude > limit + 1e-12 or post != FRAME
                 or (decimation != DECIMATION and job.get("allow_rf") is not True)):
-            raise Refused("track requires OUT1 only, half approved peak, the full post window, "
-                          "and RF approval at decimation 1")
+            raise Refused("track requires OUT1 only, the level within the approval, the full post window, "
+                          "and RF approval below decimation 256")
+        meta["high_level"] = high
         meta["decimation"] = decimation
     if mode == "rf_track":
         count = job.get("frames")
@@ -909,7 +936,8 @@ def _body(job, arrays, env, meta, out, state) -> int:
     meta["load_mode_set"] = setup_generator(rp, (wave1, wave2), amplitude, table_rate)
     if mode == "stream":
         ok(rp.rp_GenBurstCount(rp.RP_CH_1, count), "set finite stream count")
-    meta["readback"], problems = generator_readback(rp, amplitude, table_rate, count if mode == "stream" else 1)
+    meta["readback"], problems = generator_readback(rp, amplitude, table_rate, count if mode == "stream" else 1,
+                                                    HIGH_PEAK_V if meta.get("high_level") else MAX_PEAK_V)
     meta["readback_ok"] = not problems
     if problems:
         raise Refused("generator readback: " + "; ".join(problems))
