@@ -6,7 +6,8 @@ standard library and numpy and never imports ``radar_phase2``.
 
 Order of a frame, each step failing closed:
 identity (hostname + eth0 MAC named by the job) -> no other owner (SCPI, systemd jobs, PRISM or
-Jupyter processes, port 5000) -> request limits (amplitude, approval, waveforms)
+Jupyter processes, port 5000) -> the stock FPGA image (loader name and osc UIO devices; an app's own
+bitstream stays loaded after the app stops) -> request limits (amplitude, approval, waveforms)
 -> rp API names present -> board locks -> deadline armed -> ``rp_Init`` (resets the
 generator and acquisition) -> both channels: 16384-point ARB, BURST, 1 period,
 1 repetition, init and last value 0, offset 0, read back with outputs still off ->
@@ -43,7 +44,7 @@ from typing import Any, Callable
 
 import numpy as np
 
-AGENT_VERSION = "2026-12-19.6"
+AGENT_VERSION = "2026-12-21.1"
 # The board identity is not stored here: every job names the board it expects (board: host, mac),
 # taken on the Mac from the untracked board_a.env.
 MAC_RE = re.compile(r"([0-9a-f]{2}:){5}[0-9a-f]{2}")
@@ -113,6 +114,9 @@ OWNER_COMMS = {"scpi-server"}
 OWNER_UNITS = ("redpitaya_scpi", "prism-onboard", "mis-t3")
 OWNER_PORTS = {1001: "sdr_transceiver", 1002: "sdr_transceiver", 5000: "SCPI"}
 OWNER_DIRS = ("prism-onboard.lock",)
+# The bitstream this agent was verified on (Board A, OS 3.00-57, after a clean boot, read 2026-12-21).
+STOCK_FPGA = "v0.94"
+STOCK_UIO = ("osc@05000000", "osc_ch1@01000000", "osc_ch2@02000000")
 BUSY_STATES = {"active", "activating", "reloading", "deactivating", "refreshing"}
 LOCK_FILES = ("prism-r.lock", "prism-v1.lock")
 GUARDED_SIGNALS = (signal.SIGALRM, signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
@@ -266,6 +270,34 @@ def fpga_state(root: str) -> str:
         return _read(root, "/sys/class/fpga_manager/fpga0/state").strip()
     except OSError:
         return "unreadable"
+
+
+def fpga_image(root: str) -> dict[str, Any]:
+    """Which bitstream is loaded: the name the loader wrote and the UIO devices of its overlay.
+
+    "operating" above is true for any bitstream. An app that loads its own image (an SDR server, for one)
+    leaves it in place when it stops, and the rp API then writes the stock register map into another design.
+    """
+    try:
+        loaded: str | None = _read(root, "/tmp/loaded_fpga.inf").strip()
+    except OSError:
+        loaded = None
+    try:
+        uio: list[str] | None = sorted(os.listdir(os.path.join(root, "dev/uio")))
+    except OSError:
+        uio = None
+    return {"loaded": loaded, "uio": uio}
+
+
+def image_problems(image: dict[str, Any]) -> list[str]:
+    problems = []
+    if image["loaded"] != STOCK_FPGA:
+        problems.append(f"/tmp/loaded_fpga.inf reads {image['loaded']!r}")
+    if image["uio"] is None:
+        problems.append("/dev/uio is unreadable")
+    elif missing := [name for name in STOCK_UIO if name not in image["uio"]]:
+        problems.append("UIO devices missing: " + ", ".join(missing))
+    return problems
 
 
 def _listening_ports(root: str) -> set[int]:
@@ -882,6 +914,12 @@ def _body(job, arrays, env, meta, out, state) -> int:
         meta["reasons"].append(f"FPGA manager state is {meta['fpga_state']}")
     if meta["reasons"]:
         raise Refused("another program may own the board, or the FPGA is not loaded")
+    # after the owner check: a power cycle is the remedy only when nobody is using the board
+    meta["fpga_image"] = fpga_image(env.sys_root)
+    meta["reasons"] = image_problems(meta["fpga_image"])
+    if meta["reasons"]:
+        raise Refused(f"the loaded FPGA image is not the stock {STOCK_FPGA} image this agent was verified on "
+                      f"({'; '.join(meta['reasons'])}); power-cycle the board to reload it")
     wave1 = wave2 = np.zeros(FRAME, dtype=np.float32)
     amplitude = timeout_s = 0.0
     post = GUARD

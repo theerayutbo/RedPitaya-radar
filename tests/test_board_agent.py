@@ -37,6 +37,11 @@ def dry_job(**over):
 # Test identities only; the real Board A identity lives in the untracked board_a.env.
 TEST_BOARD = {"host": "rp-test-a", "mac": "02:00:5e:00:00:0a"}
 OTHER_BOARD = {"host": "rp-test-b", "mac": "02:00:5e:00:00:0b"}
+# What Board A showed after a clean boot (read-only probe 2026-12-21, OS 3.00-57): the image this agent was verified on.
+STOCK_UIO = ("api@40000000", "osc@05000000", "osc_ch1@01000000", "osc_ch2@02000000")
+STOCK_IMAGE = {"loaded": "v0.94", "uio": STOCK_UIO}
+# What it showed after an SDR app had loaded its own bitstream and was stopped: no name file, no osc devices.
+SDR_IMAGE = {"loaded": None, "uio": ("api@40000000",)}
 
 
 class Board:
@@ -45,7 +50,7 @@ class Board:
     def __init__(self, fake: FakeBoard | None = None, *, host=TEST_BOARD["host"],
                  mac=TEST_BOARD["mac"], scpi="inactive", jobs="", procs=(), listen_5000=False,
                  systemctl_missing=False, deadline=None, units=None, listen=(), fpga="operating",
-                 onboard_lock=False):
+                 onboard_lock=False, image=None):
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         (root / "proc/sys/kernel").mkdir(parents=True)
@@ -62,6 +67,14 @@ class Board:
             (root / "sys/class/fpga_manager/fpga0").mkdir(parents=True)
             (root / "sys/class/fpga_manager/fpga0/state").write_text(fpga + "\n")
         (root / "proc/net/tcp6").write_text(header)
+        image = STOCK_IMAGE if image is None else image
+        if image["loaded"] is not None:
+            (root / "tmp").mkdir()
+            (root / "tmp/loaded_fpga.inf").write_text(image["loaded"])  # the board writes it without a newline
+        if image["uio"] is not None:
+            (root / "dev/uio").mkdir(parents=True)
+            for name in image["uio"]:
+                (root / "dev/uio" / name).write_text("")
         for pid, comm, cmd in procs:
             d = root / "proc" / str(pid)
             d.mkdir()
@@ -181,6 +194,45 @@ class BoardAgentRefusalTests(AgentCase):
                 self.assertEqual(code, ba.EXIT_REFUSED, meta)
                 self.assertEqual(board.loaded, 0)
                 self.assertTrue(meta["reasons"])
+
+    def test_a_foreign_fpga_image_is_refused_before_rp_is_loaded(self):
+        # 2026-12-21: an SDR app left its bitstream loaded; the generator readback refused only after register writes.
+        images = {
+            "sdr app left loaded": SDR_IMAGE,
+            "another image name": dict(STOCK_IMAGE, loaded="sdr_transceiver"),
+            "osc devices missing": dict(STOCK_IMAGE, uio=("api@40000000",)),
+            "one osc channel missing": dict(STOCK_IMAGE, uio=STOCK_UIO[:3]),
+            "no name file": dict(STOCK_IMAGE, loaded=None),
+            "no uio folder": dict(STOCK_IMAGE, uio=None),
+        }
+        jobs = {"check": dict(mode="check"), "off": dict(mode="off"), "frame": frame_job()}
+        for name, image in images.items():
+            for kind, job in jobs.items():
+                with self.subTest(name, job=kind):
+                    board = self.board(image=image)
+                    code, meta, _ = board.run(job)
+                    self.assertEqual((code, meta["status"]), (ba.EXIT_REFUSED, "REFUSED"), meta)
+                    self.assertEqual(board.loaded, 0)
+                    self.assertEqual(board.fake.calls, [])
+                    self.assertIsNone(meta["outputs_off_confirmed"])
+                    self.assertIn("v0.94", meta["error"])
+                    self.assertIn("power-cycle", meta["error"])
+                    self.assertTrue(meta["reasons"])
+
+    def test_the_stock_image_passes_and_is_recorded(self):
+        board = self.board()
+        code, meta, _ = board.run(dict(mode="check"))
+        self.assertEqual((code, meta["status"]), (ba.EXIT_OK, "OK"), meta)
+        self.assertEqual(meta["fpga_image"], {"loaded": "v0.94", "uio": sorted(STOCK_UIO)})
+
+    def test_a_program_owning_the_board_is_named_before_the_image(self):
+        # a power cycle would cut a running owner off, so the owner is the reason given
+        board = self.board(listen=(1001,), image=SDR_IMAGE)
+        code, meta, _ = board.run(dict(mode="check"))
+        self.assertEqual(code, ba.EXIT_REFUSED)
+        self.assertNotIn("power-cycle", meta["error"])
+        self.assertTrue(any("1001" in r for r in meta["reasons"]))
+        self.assertEqual(board.loaded, 0)
 
     def test_missing_capabilities_are_named_and_nothing_is_initialised(self):
         board = self.board(FakeBoard(missing=("rp_AcqAxiGetWritePointerAtTrig", "rp_GenTriggerOnlyBoth")))
