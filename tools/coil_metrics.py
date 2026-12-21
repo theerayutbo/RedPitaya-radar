@@ -28,12 +28,13 @@ LIMIT = 5.0        # score at which a change counts, as in Phase 3A/3B
 FLOOR = 0.02       # smallest relative scale: frame-to-frame spread of the steadiest ranges, ~2%
 
 
-def measure(rx, ref, *, decimation: int, template, amplitude: float) -> dict[str, Any]:
+def measure(rx, ref, *, decimation: int, template, amplitude: float, high_level: bool = False) -> dict[str, Any]:
     """Metrics of one recorded frame (IN1 = rx, IN2 = ref, codes with guard and post window)."""
     if decimation not in RANGES:
         raise ValueError(f"decimation must be one of {tuple(RANGES)}")
     rx, ref = np.asarray(rx, dtype=float), np.asarray(ref, dtype=float)
-    capture = nems.Capture(decimation, float(amplitude), np.asarray(template, dtype=float), rx[None], ref[None])
+    capture = nems.Capture(decimation, float(amplitude), np.asarray(template, dtype=float), rx[None], ref[None],
+                           high_level=high_level)
     f, h, _ = nems.transfer(capture)
     h = h[0]
     ranges = {}

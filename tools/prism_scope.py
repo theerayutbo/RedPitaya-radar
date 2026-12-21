@@ -358,9 +358,10 @@ def coil_template():
     return np.asarray(synthesize(Scene.parse({}))["out1"], dtype=float).reshape(-1)
 
 
-def frame_view(i, t, rx, ref, tracker, decimation, template, amplitude):
+def frame_view(i, t, rx, ref, tracker, decimation, template, amplitude, high_level=False):
     """Metrics row (for CSV) and viewer frame (row plus the middle chirp of IN1/IN2) of one frame."""
-    out = tracker.step(coil_metrics.measure(rx, ref, decimation=decimation, template=template, amplitude=amplitude))
+    out = tracker.step(coil_metrics.measure(rx, ref, decimation=decimation, template=template, amplitude=amplitude,
+                                            high_level=high_level))
     row = dict(i=i, t=t, read=t, state=out["state"], value=out["value"], change=out["change"],
                motion=out["motion"], offset=out["offset"], mag=out["mag"], phase=out["phase"],
                level=out["level"], pickup=out["pickup"], peak=out["peak_hz"], txoff=out["txoff_rms"])
@@ -392,7 +393,7 @@ def frames_offline(folders, air_frames=3):
             offset = frames[-1]["t"] + FRAME_GAP_S - times[0]
         for rx, ref, t in zip(capture.rx, capture.ref, times):
             _, view = frame_view(len(frames), round(offset + t, 3), rx, ref, tracker, decimation, template,
-                                 capture.amplitude)
+                                 capture.amplitude, capture.high_level)
             frames.append(view)
     if not frames or decimation is None or template is None:
         raise ValueError("No recorded frames")

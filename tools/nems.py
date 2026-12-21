@@ -11,6 +11,7 @@ from tempfile import mkdtemp
 import numpy as np
 
 from radar_phase2.core import M, N, chirp
+from radar_phase2.hardware import HIGH_OUTPUT_PEAK_V, MAX_OUTPUT_PEAK_V
 
 FRAME = M * N
 GUARD = 256
@@ -27,6 +28,8 @@ class Capture:
     template: np.ndarray
     rx: np.ndarray
     ref: np.ndarray
+    # recorded with the owner's high-level exception (status high_level: true): settings up to 0.30 V
+    high_level: bool = False
 
 
 def load_run(folder: Path) -> Capture:
@@ -39,7 +42,8 @@ def load_run(folder: Path) -> Capture:
         if data["frame"].item() != FRAME or data["guard"].item() != GUARD:
             raise ValueError("Unexpected frame or guard size")
         raw = [np.atleast_2d(data[key]).astype(float) for key in ("in1_codes", "in2_codes")]
-        capture = Capture(dec, float(data["amplitude_v"].item()), data["template"], *raw)
+        capture = Capture(dec, float(data["amplitude_v"].item()), data["template"], *raw,
+                          high_level=status.get("high_level") is True)
     frames = status.get("coil_frames") or [status["coil_frame"]]
     if len(frames) != len(capture.rx):
         raise ValueError("Capture and metadata counts differ")
@@ -57,7 +61,7 @@ def transfer(capture: Capture, *, details=False):
     rx, ref = capture.rx, capture.ref
     if (rx.ndim != 2 or rx.shape != ref.shape or rx.shape[1] != GUARD + 2 * FRAME
             or not len(rx) or capture.decimation not in DECIMATIONS
-            or not 0 < capture.amplitude <= 0.05):
+            or not 0 < capture.amplitude <= (HIGH_OUTPUT_PEAK_V if capture.high_level else MAX_OUTPUT_PEAK_V)):
         raise ValueError("Invalid coil record geometry or settings")
     template = capture.template
     if (template.shape != (FRAME,) or not np.isfinite(template).all()

@@ -113,3 +113,69 @@ class MiddleBandNemsTests(unittest.TestCase):
         for decimation in (2, 16, 64):
             with self.subTest(decimation=decimation), self.assertRaises(ValueError):
                 nems.transfer(nems.Capture(decimation, before.amplitude, before.template, before.rx, before.ref))
+
+
+class HighLevelNemsTests(unittest.TestCase):
+    """Runs recorded with the owner's 0.30 V high-level exception (track mode, status high_level: true)."""
+
+    def scaled(self, capture, amplitude, high_level):
+        k = amplitude / capture.amplitude
+        return nems.Capture(capture.decimation, amplitude, capture.template, capture.rx * k, capture.ref * k,
+                            high_level=high_level)
+
+    def save(self, root, name, capture, high_level):
+        folder = root / name
+        save_capture(folder, capture)
+        status = json.loads((folder / "status.json").read_text())
+        status["high_level"] = high_level
+        (folder / "status.json").write_text(json.dumps(status))
+        return folder
+
+    def test_a_high_level_run_loads_and_gives_the_same_ratio(self):
+        before, _, _ = nems.demo(256)
+        high = self.scaled(before, 0.30, True)
+        with tempfile.TemporaryDirectory() as tmp:
+            loaded = nems.load_run(self.save(Path(tmp), "high", high, True))
+        self.assertTrue(loaded.high_level)
+        self.assertAlmostEqual(loaded.amplitude, 0.30)
+        f0, h0, _ = nems.transfer(before)
+        f1, h1, _ = nems.transfer(loaded)
+        np.testing.assert_allclose(f1, f0)
+        np.testing.assert_allclose(h1, h0, rtol=1e-3, atol=1e-6)  # H is IN1/IN2: the level cancels
+
+    def test_the_high_level_limit_needs_the_recorded_flag(self):
+        before, _, _ = nems.demo(256)
+        with tempfile.TemporaryDirectory() as tmp:
+            loaded = nems.load_run(self.save(Path(tmp), "unflagged", self.scaled(before, 0.30, False), False))
+        self.assertFalse(loaded.high_level)
+        with self.assertRaisesRegex(ValueError, "settings"):
+            nems.transfer(loaded)
+
+    def test_levels_above_the_high_limit_are_refused(self):
+        before, _, _ = nems.demo(256)
+        with self.assertRaisesRegex(ValueError, "settings"):
+            nems.transfer(self.scaled(before, 0.31, True))
+        nems.transfer(self.scaled(before, 0.30, True))
+
+    def test_runs_at_different_levels_are_not_compared(self):
+        before, test, after = nems.demo(256)
+        with self.assertRaisesRegex(ValueError, "Mismatched"):
+            nems.analyse(before, self.scaled(test, 0.30, True), self.scaled(after, 0.30, True))
+        summary, _ = nems.analyse(*(self.scaled(c, 0.30, True) for c in (before, test, after)))
+        self.assertEqual(summary["verdict"], "SUSTAINED_CHANGE")
+
+    def test_frame_metrics_and_replay_take_high_level_runs(self):
+        from tools import coil_metrics
+        from tools import prism_scope as scope
+        before, _, _ = nems.demo(256)
+        high = self.scaled(before, 0.30, True)
+        m = coil_metrics.measure(high.rx[0], high.ref[0], decimation=256, template=high.template,
+                                 amplitude=0.30, high_level=True)
+        low = coil_metrics.measure(before.rx[0], before.ref[0], decimation=256, template=before.template,
+                                   amplitude=before.amplitude)
+        self.assertAlmostEqual(m["value"], low["value"], places=4)
+        with self.assertRaises(ValueError):
+            coil_metrics.measure(high.rx[0], high.ref[0], decimation=256, template=high.template, amplitude=0.30)
+        with tempfile.TemporaryDirectory() as tmp:
+            model = scope.frames_offline([self.save(Path(tmp), "high", high, True)], air_frames=3)
+        self.assertEqual(len(model["frames"]), len(high.rx))
